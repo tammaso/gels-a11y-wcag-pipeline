@@ -45,6 +45,24 @@ def test_scenario_checks_hidden_content(browser_session):
     assert image_errors and {f.state for f in image_errors} == {"pannello aperto"}
 
 
+def test_cant_tell_findings_have_the_incomplete_message(browser_session, tmp_path):
+    # Sfondo disegnato da uno pseudo-elemento: axe non può calcolare il contrasto ("da verificare").
+    page = tmp_path / "pseudo.html"
+    page.write_text(
+        '<!DOCTYPE html><html lang="it"><title>Pseudo</title><style>'
+        "h1{position:relative;color:#555}"
+        'h1::before{content:"";position:absolute;inset:0;background:#eee;z-index:-1}'
+        "</style><main><h1>Titolo</h1></main></html>",
+        encoding="utf-8",
+    )
+    result = check_page(browser_session, page.as_uri(), [AxeEngine(only_rules=["color-contrast"])])
+    cant_tell = [f for f in result.findings if f.outcome is Outcome.CANT_TELL]
+    assert cant_tell
+    for finding in cant_tell:
+        assert "${" not in finding.message
+        assert "could not be determined" in finding.message
+
+
 def test_unreachable_page_is_reported_not_raised(browser_session):
     result = check_page(browser_session, page_uri("non-esiste.html"), [AxeEngine()])
     assert result.error

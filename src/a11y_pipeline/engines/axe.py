@@ -30,7 +30,23 @@ _SC_TAG = re.compile(r"^wcag(\d)(\d)(\d+)$")
 _HAS_AXE_JS = "() => typeof window.axe !== 'undefined'"
 _FRAME_CONTEXTS_JS = "([context, options]) => axe.utils.getFrameContexts(context ?? document, options)"
 _RUN_PARTIAL_JS = "([context, options]) => axe.runPartial(context ?? document, options)"
-_FINISH_RUN_JS = "([partials, options]) => axe.finishRun(partials, options)"
+# I risultati parziali passano da Python, che trasforma ``undefined`` in ``null``. Per axe un
+# controllo con ``result: undefined`` è "da verificare"; con ``null`` sceglierebbe il messaggio
+# di errore e lascerebbe i segnaposto non compilati (es. "${data.contrastRatio}").
+_FINISH_RUN_JS = """([partials, options]) => {
+  for (const partial of partials) {
+    for (const rule of partial?.results ?? []) {
+      for (const node of rule.nodes ?? []) {
+        for (const key of ["any", "all", "none"]) {
+          for (const check of node[key] ?? []) {
+            if (check.result === null) check.result = undefined;
+          }
+        }
+      }
+    }
+  }
+  return axe.finishRun(partials, options);
+}"""
 _RULES_JS = "() => axe.getRules().map(r => ({ruleId: r.ruleId, actIds: r.actIds || []}))"
 
 
