@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Sito di prova per l'esplorazione</title>
+<style>
+  .finto-pulsante { cursor: pointer; text-decoration: underline; }
+  [role=dialog] { border: 2px solid #333; padding: 1rem; }
+  /* Come i segnaposti di una mappa animata: non sta mai fermo. */
+  #mobile { animation: deriva 1.5s linear infinite alternate; }
+  @keyframes deriva { from { transform: translateX(0); } to { transform: translateX(40px); } }
+</style>
+</head>
+<body>
+<!-- Intestazione identica in tutte le pagine: il menu va esplorato una volta sola. -->
+<header>
+  <p>Sito di prova</p>
+  <button type="button" id="apri-menu" aria-expanded="false" aria-controls="menu">Sezioni</button>
+  <ul id="menu" hidden>
+    <li><a href="#/sezione-a">Sezione A</a></li>
+    <li><a href="pagina2.html">Pagina 2</a></li>
+  </ul>
+</header>
+<main id="contenuto">
+  <h1>Home</h1>
+  <p>
+    <a href="https://example.org/">Sito esterno</a> ·
+    <a href="documento.pdf">Documento PDF</a> ·
+    <a href="#contenuto">Torna al contenuto</a>
+  </p>
+
+  <!-- Preferenza salvata nel browser (localStorage): non deve restare attiva negli stati successivi. -->
+  <button type="button" id="tema" aria-pressed="false">Tema scuro</button>
+  <div id="avviso-tema" hidden>
+    <img id="img-tema" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="20" height="20">
+  </div>
+
+  <!-- Finestra: l'immagine senza alternativa si vede solo a finestra aperta. -->
+  <button type="button" id="apri-finestra">Informazioni</button>
+  <div role="dialog" aria-labelledby="titolo-finestra" id="finestra" hidden>
+    <h2 id="titolo-finestra">Informazioni</h2>
+    <img id="img-finestra" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="20" height="20">
+    <button type="button" id="chiudi-finestra">Chiudi</button>
+  </div>
+
+  <!-- Finestra nativa: il pulsante del form method="dialog" chiude la finestra, non invia nulla.
+       Ha lo stesso nome del pulsante della finestra precedente: si prova una volta sola. -->
+  <button type="button" id="apri-aiuto">Aiuto</button>
+  <dialog id="aiuto" aria-labelledby="titolo-aiuto">
+    <form method="dialog">
+      <h2 id="titolo-aiuto">Aiuto</h2>
+      <p>Come si usa il sito.</p>
+      <button>Chiudi</button>
+    </form>
+  </dialog>
+
+  <!-- Pulsante sempre in movimento: va cliccato lo stesso. -->
+  <button type="button" id="mobile">Segnaposto mobile</button>
+  <div id="dettaglio-mobile" hidden>
+    <img id="img-mobile" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="20" height="20">
+  </div>
+
+  <!-- Comando a rischio: non va mai cliccato. -->
+  <button type="button" id="elimina">Elimina tutto</button>
+  <div id="eliminato" hidden>
+    <img id="img-eliminato" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="20" height="20">
+  </div>
+
+  <!-- Modulo: il pulsante lo invierebbe, quindi non va cliccato. -->
+  <form id="modulo">
+    <label>Nome <input name="nome"></label>
+    <button id="conferma">Conferma</button>
+  </form>
+  <div id="inviato" hidden>
+    <img id="img-inviato" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="20" height="20">
+  </div>
+
+  <!-- Elemento cliccabile senza ruolo: va trovato dal cursore a mano. -->
+  <div class="finto-pulsante" id="finto">Mostra una curiosità</div>
+  <div id="curiosita" hidden>
+    <img id="img-curiosita" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="20" height="20">
+  </div>
+
+  <!-- Contenuto delle "pagine" dell'applicazione (#/...). -->
+  <section id="vista" aria-live="polite"></section>
+</main>
+<script>
+  const show = (id, visible) => { document.getElementById(id).hidden = !visible; };
+  const menuButton = document.getElementById("apri-menu");
+  menuButton.addEventListener("click", () => {
+    const open = menuButton.getAttribute("aria-expanded") !== "true";
+    menuButton.setAttribute("aria-expanded", String(open));
+    show("menu", open);
+  });
+  const temaButton = document.getElementById("tema");
+  function applicaTema() {
+    const scuro = localStorage.getItem("tema") === "scuro";
+    temaButton.setAttribute("aria-pressed", String(scuro));
+    show("avviso-tema", scuro);
+  }
+  temaButton.addEventListener("click", () => {
+    localStorage.setItem("tema", localStorage.getItem("tema") === "scuro" ? "chiaro" : "scuro");
+    applicaTema();
+  });
+  applicaTema();
+  document.getElementById("apri-finestra").addEventListener("click", () => show("finestra", true));
+  document.getElementById("chiudi-finestra").addEventListener("click", () => show("finestra", false));
+  document.getElementById("apri-aiuto").addEventListener("click", () => document.getElementById("aiuto").showModal());
+  document.getElementById("mobile").addEventListener("click", () => show("dettaglio-mobile", true));
+  document.getElementById("elimina").addEventListener("click", () => show("eliminato", true));
+  document.getElementById("modulo").addEventListener("submit", event => { event.preventDefault(); show("inviato", true); });
+  document.getElementById("finto").addEventListener("click", () => show("curiosita", true));
+
+  const vista = document.getElementById("vista");
+  function render() {
+    vista.innerHTML = location.hash === "#/sezione-a"
+      ? '<h2>Sezione A</h2><img id="img-sezione-a" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="20" height="20">'
+      : "";
+  }
+  window.addEventListener("hashchange", render);
+  render();
+</script>
+</body>
+</html>

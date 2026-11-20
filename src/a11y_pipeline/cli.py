@@ -9,6 +9,7 @@ from pathlib import Path
 from a11y_pipeline import __version__
 from a11y_pipeline.browser import BrowserOptions, BrowserSession, parse_viewport
 from a11y_pipeline.engines import get_engine
+from a11y_pipeline.explore import ExploreConfig, explore_site
 from a11y_pipeline.report import blocking_findings, build_report, write_html, write_json
 from a11y_pipeline.runner import check_pages, default_scenario, load_scenario
 from a11y_pipeline.sources import resolve_targets
@@ -66,11 +67,48 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+
+    explore = parser.add_argument_group(
+        "esplorazione automatica",
+        "Con --esplora non serve elencare pagine e stati: la pipeline segue i collegamenti "
+        "dell'ambito e prova i comandi di ogni pagina (pulsanti, menu, finestre...). "
+        "Non invia moduli e non clicca comandi come esci, elimina, acquista, invia.",
+    )
+    explore.add_argument("--esplora", action="store_true", help="esplora il sito a partire dagli indirizzi indicati")
+    explore.add_argument(
+        "--ambito",
+        action="append",
+        default=[],
+        metavar="PREFISSO",
+        help="esplora solo gli indirizzi che iniziano così (default: la cartella di ogni indirizzo); ripetibile",
+    )
+    explore.add_argument("--max-pagine", type=int, default=30, help="pagine al massimo (default: 30)")
+    explore.add_argument("--max-stati", type=int, default=150, help="stati controllati al massimo, in tutto (default: 150)")
+    explore.add_argument("--max-azioni", type=int, default=300, help="comandi provati al massimo, in tutto (default: 300)")
+    explore.add_argument(
+        "--profondita",
+        type=int,
+        default=2,
+        help="clic consecutivi al massimo dal caricamento della pagina (default: 2)",
+    )
+    explore.add_argument(
+        "--non-cliccare",
+        action="append",
+        default=[],
+        metavar="SELETTORE",
+        help="selettore CSS di elementi da non cliccare mai (es. '#logout'); ripetibile",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.esplora and args.scenario:
+        parser.error("--esplora e --scenario non si usano insieme: l'esplorazione trova da sola gli stati")
+    for option in ("max_pagine", "max_stati", "max_azioni", "profondita"):
+        if getattr(args, option) < 1:
+            parser.error(f"--{option.replace('_', '-')} deve essere almeno 1")
 
     urls = resolve_targets(args.targets)
     if not urls:
@@ -94,14 +132,32 @@ def main(argv: list[str] | None = None) -> int:
     def progress(index: int, total: int, url: str) -> None:
         print(f"[{index}/{total}] {url}", file=sys.stderr)
 
+    summary = None
     with BrowserSession(options) as session:
-        results = check_pages(session, urls, engines, scenario, progress)
+        if args.esplora:
+            config = ExploreConfig(
+                scope=args.ambito,
+                max_pages=args.max_pagine,
+                max_states=args.max_stati,
+                max_actions=args.max_azioni,
+                max_depth=args.profondita,
+                exclude_selectors=args.non_cliccare,
+            )
+            try:
+                results, summary = explore_site(
+                    session, urls, engines, config, lambda message: print(message, file=sys.stderr)
+                )
+            except ValueError as exc:
+                print(exc, file=sys.stderr)
+                return 2
+        else:
+            results = check_pages(session, urls, engines, scenario, progress)
 
     engines_info = [
         {"name": e.name, "version": e.version, "options": getattr(e, "run_options", lambda: {})()}
         for e in engines
     ]
-    report = build_report(results, engines_info)
+    report = build_report(results, engines_info, summary.to_dict() if summary else None)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     write_json(report, out_dir / "report.json")
@@ -114,6 +170,12 @@ def main(argv: list[str] | None = None) -> int:
         f"\nPagine: {len(results)} (non aperte: {len(page_errors)}) · "
         f"errori bloccanti: {len(blocking)} · criteri con errori: {', '.join(criteria_with_errors) or 'nessuno'}"
     )
+    if summary:
+        limits = ", ".join(summary.limit_reached) or "nessuno"
+        print(
+            f"Esplorazione: stati controllati {summary.states_checked} · comandi provati {summary.actions_tried} · "
+            f"pagine non controllate {len(summary.pages_not_checked)} · limiti raggiunti: {limits}"
+        )
     print(f"Report: {out_dir / 'report.html'} e {out_dir / 'report.json'}")
     if page_errors:
         return 2

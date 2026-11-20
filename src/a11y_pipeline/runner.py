@@ -36,6 +36,16 @@ def load_scenario(path: str | Path) -> Scenario:
     return module.run
 
 
+def scan_state(page: Page, url: str, engines: list[Engine], state: str, result: PageResult) -> None:
+    """Controlla la pagina nello stato attuale con tutti i motori e aggiunge i risultati."""
+    result.states.append(state)
+    for engine in engines:
+        result.findings.extend(engine.scan(page, url, state))
+        pop = getattr(engine, "pop_warnings", None)
+        if pop:
+            result.warnings.extend(f"[{state}] {w}" for w in pop())
+
+
 def check_page(
     session: BrowserSession,
     url: str,
@@ -48,12 +58,7 @@ def check_page(
         page = session.open(url)
 
         def check(state: str) -> None:
-            result.states.append(state)
-            for engine in engines:
-                result.findings.extend(engine.scan(page, url, state))
-                pop = getattr(engine, "pop_warnings", None)
-                if pop:
-                    result.warnings.extend(f"[{state}] {w}" for w in pop())
+            scan_state(page, url, engines, state, result)
 
         scenario(page, check)
     except Exception as exc:  # una pagina che non si apre non deve fermare le altre

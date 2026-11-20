@@ -55,6 +55,34 @@ class Finding:
         return data
 
 
+class StepOutcome(str, Enum):
+    """Esito di un comando provato durante l'esplorazione automatica."""
+
+    CHECKED = "controllato"
+    NO_CHANGE = "nessun contenuto nuovo"
+    DUPLICATE = "contenuto già controllato"
+    ELSEWHERE = "già esplorato su un'altra pagina"
+    SAME_PAGE = "già provato in un altro stato"
+    NAVIGATES = "porta a un'altra pagina"
+    EXCLUDED = "escluso"
+    NOT_CLICKABLE = "non cliccabile"
+    NOT_REPRODUCIBLE = "stato non riproducibile"
+    LIMIT = "non provato: limite raggiunto"
+    ERROR = "errore durante l'esplorazione"
+
+
+@dataclass(frozen=True)
+class ExplorationStep:
+    """Un comando provato (o saltato) durante l'esplorazione, con la sequenza di clic per arrivarci."""
+
+    path: str
+    outcome: StepOutcome
+    detail: str = ""
+
+    def to_dict(self) -> dict:
+        return {"path": self.path, "outcome": self.outcome.value, "detail": self.detail}
+
+
 @dataclass
 class PageResult:
     """Risultato del controllo di una pagina (tutti gli stati e tutti i frame)."""
@@ -64,3 +92,4 @@ class PageResult:
     findings: list[Finding] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
+    steps: list[ExplorationStep] = field(default_factory=list)  # solo con l'esplorazione automatica

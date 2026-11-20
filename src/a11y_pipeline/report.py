@@ -91,7 +91,8 @@ def blocking_findings(findings: list[Finding], fail_on: str) -> list[Finding]:
     return blocking
 
 
-def build_report(results: list[PageResult], engines: list[dict]) -> dict:
+def build_report(results: list[PageResult], engines: list[dict], exploration: dict | None = None) -> dict:
+    """``exploration``: riepilogo dell'esplorazione automatica (ambito, limiti, pagine non controllate)."""
     catalog = load_catalog()
     findings = [f for r in results for f in r.findings]
     deduped = unique(findings)
@@ -110,7 +111,20 @@ def build_report(results: list[PageResult], engines: list[dict]) -> dict:
             )
         return data
 
-    return {
+    def page_entry(r: PageResult) -> dict:
+        entry = {
+            "url": r.url,
+            "states": r.states,
+            "error": r.error,
+            "warnings": r.warnings,
+            "failed": sum(1 for f in unique(r.findings) if f.outcome is Outcome.FAILED and not f.third_party),
+            "cant_tell": sum(1 for f in unique(r.findings) if f.outcome is Outcome.CANT_TELL and not f.third_party),
+        }
+        if exploration is not None:
+            entry["exploration"] = [s.to_dict() for s in r.steps]
+        return entry
+
+    report = {
         "tool": {"name": "gels-a11y-wcag-pipeline", "version": __version__},
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "technical_reference": "WCAG 2.2, livelli A e AA",
@@ -118,20 +132,13 @@ def build_report(results: list[PageResult], engines: list[dict]) -> dict:
         "future_reference": FUTURE_REFERENCE,
         "disclaimer": DISCLAIMER,
         "engines": engines,
-        "pages": [
-            {
-                "url": r.url,
-                "states": r.states,
-                "error": r.error,
-                "warnings": r.warnings,
-                "failed": sum(1 for f in unique(r.findings) if f.outcome is Outcome.FAILED and not f.third_party),
-                "cant_tell": sum(1 for f in unique(r.findings) if f.outcome is Outcome.CANT_TELL and not f.third_party),
-            }
-            for r in results
-        ],
+        "pages": [page_entry(r) for r in results],
         "criteria": [s.to_dict() for s in summarize(findings)],
         "findings": [enrich(f) for f in sorted(deduped, key=lambda f: (f.page_url, sort_key(f.sc), f.rule_id))],
     }
+    if exploration is not None:
+        report["exploration"] = exploration
+    return report
 
 
 def write_json(report: dict, path: Path) -> None:
@@ -199,6 +206,9 @@ def render_html(report: dict) -> str:
         out += [f'<li>{escape(p["url"])}: {escape(p["error"])}</li>' for p in failed_pages]
         out.append("</ul>")
 
+    if report.get("exploration"):
+        out += _render_exploration(report["exploration"])
+
     out += [
         '<h2 id="criteri">Stato dei 55 criteri</h2>',
         "<table><caption>Criteri WCAG 2.2 di livello A e AA. Gli errori sono contati sui contenuti propri; "
@@ -226,6 +236,8 @@ def render_html(report: dict) -> str:
         out.append(f'<h3>{escape(page["url"])}</h3>')
         for warning in page.get("warnings", []):
             out.append(f'<p class="note">Avviso: {escape(warning)}</p>')
+        if page.get("exploration"):
+            out += _render_steps(page["exploration"], len(page["states"]))
         if not items:
             out.append("<p>Nessun errore e nessun elemento da verificare rilevati in automatico.</p>")
             continue
@@ -255,6 +267,58 @@ def render_html(report: dict) -> str:
 
     out.append("</main></body></html>")
     return "\n".join(out)
+
+
+_LIMIT_NAMES = {"pagine": "numero di pagine", "stati": "numero di stati", "azioni": "numero di comandi"}
+
+
+def _render_exploration(exp: dict) -> list[str]:
+    limits = exp["limits"]
+    out = [
+        '<h2 id="esplorazione">Esplorazione automatica</h2>',
+        f'<p>Stati controllati: <strong>{exp["states_checked"]}</strong> · comandi provati: '
+        f'<strong>{exp["actions_tried"]}</strong> · limiti: {limits["max_pages"]} pagine, '
+        f'{limits["max_states"]} stati, {limits["max_actions"]} comandi, '
+        f'profondità {limits["max_depth"]} clic.</p>',
+        "<p>Ambito: " + ", ".join(f"<code>{escape(s)}</code>" for s in exp["scope"]) + "</p>",
+    ]
+    if exp["limit_reached"]:
+        reached = ", ".join(_LIMIT_NAMES.get(x, x) for x in exp["limit_reached"])
+        out.append(
+            f'<p class="note">L\'esplorazione si è fermata prima di vedere tutto (limite raggiunto: {escape(reached)}). '
+            "Per proseguire, aumentare i limiti o restringere l'ambito.</p>"
+        )
+    if exp["pages_not_checked"]:
+        out.append("<h3>Pagine trovate ma non controllate</h3><ul>")
+        out += [f'<li>{escape(p["url"])}: {escape(p["reason"])}</li>' for p in exp["pages_not_checked"]]
+        out.append("</ul>")
+    if exp["non_html_links"]:
+        out.append("<h3>Documenti non HTML collegati (da controllare a parte)</h3><ul>")
+        out += [f"<li>{escape(u)}</li>" for u in exp["non_html_links"]]
+        out.append("</ul>")
+    if exp["external_links"]:
+        out.append(
+            f'<details><summary>Collegamenti fuori dall\'ambito, non seguiti ({len(exp["external_links"])})</summary><ul>'
+        )
+        out += [f"<li>{escape(u)}</li>" for u in exp["external_links"]]
+        out.append("</ul></details>")
+    return out
+
+
+def _render_steps(steps: list[dict], states: int) -> list[str]:
+    counts = Counter(s["outcome"] for s in steps)
+    parts = ", ".join(f"{escape(k)}: {v}" for k, v in counts.most_common())
+    out = [
+        f"<details><summary>Esplorazione della pagina: {states} stati controllati, "
+        f"{len(steps)} comandi ({parts})</summary>",
+        "<table><thead><tr><th scope='col'>Clic</th><th scope='col'>Esito</th><th scope='col'>Note</th></tr></thead><tbody>",
+    ]
+    for s in steps:
+        out.append(
+            f'<tr><td>{escape(s["path"])}</td><td>{escape(s["outcome"])}</td><td>{escape(s["detail"])}</td></tr>'
+        )
+    out.append("</tbody></table></details>")
+    return out
 
 
 def write_html(report: dict, path: Path) -> None:

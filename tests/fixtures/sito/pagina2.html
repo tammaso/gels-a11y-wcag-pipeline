@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Pagina 2 del sito di prova</title>
+</head>
+<body>
+<header>
+  <p>Sito di prova</p>
+  <button type="button" id="apri-menu" aria-expanded="false" aria-controls="menu">Sezioni</button>
+  <ul id="menu" hidden>
+    <li><a href="#/sezione-a">Sezione A</a></li>
+    <li><a href="pagina2.html">Pagina 2</a></li>
+  </ul>
+</header>
+<main>
+  <h1>Pagina 2</h1>
+  <img id="img-pagina2" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="20" height="20">
+  <div id="avviso-tema" hidden>
+    <img id="img-tema" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="20" height="20">
+  </div>
+</main>
+<script>
+  document.getElementById("avviso-tema").hidden = localStorage.getItem("tema") !== "scuro";
+  const menuButton = document.getElementById("apri-menu");
+  menuButton.addEventListener("click", () => {
+    const open = menuButton.getAttribute("aria-expanded") !== "true";
+    menuButton.setAttribute("aria-expanded", String(open));
+    document.getElementById("menu").hidden = !open;
+  });
+</script>
+</body>
+</html>

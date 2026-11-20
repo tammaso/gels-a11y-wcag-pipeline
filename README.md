@@ -82,6 +82,59 @@ a11y-check https://piattaforma.esempio.it/area-riservata --storage-state storage
 Il file `storage-state.json` contiene la sessione di login: non va mai messo nella repository
 (è già escluso da `.gitignore`).
 
+### Esplorazione automatica
+
+Con `--esplora` non serve elencare pagine e stati: la pipeline li trova da sola.
+
+```bash
+a11y-check https://www.esempio.it/demo/index.html --esplora
+a11y-check https://www.esempio.it/demo/index.html --esplora --max-stati 300 --non-cliccare "#logout"
+```
+
+Partendo dagli indirizzi indicati:
+
+1. segue i collegamenti che restano nell'**ambito** (per default la cartella dell'indirizzo di
+   partenza, oppure i prefissi dati con `--ambito`), comprese le "pagine" delle applicazioni a
+   pagina singola (`#/...`);
+2. in ogni pagina clicca i comandi visibili: pulsanti, menu, schede, caselle, collegamenti che
+   fanno da pulsanti e anche gli elementi cliccabili senza ruolo (riconosciuti dal cursore a mano);
+3. se dopo un clic compare contenuto nuovo, controlla la pagina in quello stato;
+4. da uno stato nuovo prova solo i comandi comparsi con l'ultimo clic (per esempio quelli dentro
+   un menu o una finestra appena aperti), fino a `--profondita` clic (default 2).
+
+Per non provare tutte le combinazioni: un contenuto già controllato non viene ricontrollato, un
+comando identico già provato su un'altra pagina (per esempio il menu dell'intestazione) non
+viene ripetuto, e nella stessa pagina un comando con lo stesso nome si prova una volta sola (per
+esempio i segnaposti di una mappa che ricompaiono dopo ogni clic).
+
+Per arrivare a uno stato, l'esplorazione riapre la pagina e ripete i clic, ciascuno allo stesso
+momento dal caricamento della prima volta: molte pagine cambiano da sole nei primi secondi
+(animazioni iniziali) e lo stato raggiunto dipende da quando si clicca. A ogni riapertura
+ripristina lo stato salvato dal sito nel browser (localStorage e sessionStorage) com'era alla
+prima apertura: così una preferenza attivata con un clic (per esempio "Tutto maiuscolo") vale
+solo nello stato in cui la si attiva. I cookie non vengono toccati, per non perdere login e
+consenso. Se dopo la riapertura un comando è nascosto per un po' (per esempio i segnaposti di
+una mappa ancora in movimento), l'esplorazione aspetta fino a 5 secondi.
+
+Gli elementi che non stanno mai fermi (segnaposti su mappe animate) ricevono un clic simulato,
+come l'attivazione da tastiera; nel report il passo lo dice. Gli elementi coperti da altro
+contenuto restano "non cliccabili".
+
+**Regole di sicurezza.** L'esplorazione non invia moduli, non clicca comandi con nomi a rischio
+(esci, elimina, cancella, acquista, paga, invia, stampa, scarica...), non segue collegamenti fuori
+dall'ambito e chiude le finestre che si aprono. Altri elementi da non toccare si indicano con
+`--non-cliccare SELETTORE` (selettore CSS, ripetibile).
+
+**Limiti** (in tutto): `--max-pagine` (30), `--max-stati` (150), `--max-azioni` (300 comandi
+provati). Se l'esplorazione si ferma per un limite, il report lo dice.
+
+**Copertura.** Il report ha una sezione "Esplorazione automatica" con l'ambito, le pagine trovate
+ma non controllate, i documenti non HTML collegati (PDF, Word...) da controllare a parte e i
+collegamenti esterni. Per ogni pagina c'è l'elenco dei comandi, con la sequenza di clic e l'esito:
+controllato, nessun contenuto nuovo, contenuto già controllato, escluso, non cliccabile...
+Serve a sapere dove guardare nella verifica manuale: l'esplorazione non può garantire di aver
+visto tutto (vedi "Limiti noti").
+
 Altre opzioni: `a11y-check --help`.
 
 ### Risultati
@@ -141,6 +194,7 @@ src/a11y_pipeline/
   sources.py        da URL, file, cartelle, elenchi e sitemap all'elenco di pagine
   browser.py        Playwright: apertura pagine, viewport, login, banner
   runner.py         pagine × stati × motori; caricamento degli scenari
+  explore.py        esplorazione automatica di pagine e stati (--esplora)
   engines/axe.py    axe-core iniettato nella pagina e in ogni iframe (runPartial/finishRun)
   models.py         formato comune dei risultati (esiti EARL)
   catalog.py        55 criteri, fasce e clausole EN 301 549
@@ -167,7 +221,12 @@ nella pagina; poi va registrato in `get_engine()`.
 ## Limiti noti
 
 - Il controllo vede la pagina nello stato in cui si trova: i contenuti nascosti (accordion,
-  finestre modali, schede) vanno aperti con uno scenario.
+  finestre modali, schede) vanno aperti con uno scenario oppure con `--esplora`.
+- L'esplorazione automatica clicca soltanto: non vede i contenuti che compaiono trascinando, al
+  passaggio del mouse, con gesti o compilando moduli, né quelli disegnati in un `canvas` senza
+  comandi corrispondenti. Prova i comandi del documento principale, non quelli dentro gli iframe.
+  Le pagine che cambiano da sole (caroselli, animazioni) possono far sembrare "nuovo" ogni stato
+  e consumare i limiti prima del tempo.
 - I documenti non HTML (SVG, PDF) e le pagine che si ricaricano o cambiano indirizzo da sole
   non vengono controllati: compaiono tra le "pagine non controllate".
 - axe-core segnala come errori alcuni casi che le regole ACT considerano corretti (vedi

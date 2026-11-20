@@ -61,10 +61,20 @@ class BrowserSession:
         if self._pw:
             self._pw.stop()
 
-    def open(self, url: str) -> Page:
-        """Apre la pagina, attende il caricamento e chiude banner/popup indicati nelle opzioni."""
+    def blank_page(self) -> Page:
+        """Pagina vuota, senza attese né clic: utile per controlli preliminari."""
+        assert self._context is not None, "Usare BrowserSession come context manager"
+        return self._context.new_page()
+
+    def open(self, url: str, init_script: str | None = None) -> Page:
+        """Apre la pagina, attende il caricamento e chiude banner/popup indicati nelle opzioni.
+
+        ``init_script`` viene eseguito in ogni documento della pagina prima dei suoi script.
+        """
         assert self._context is not None, "Usare BrowserSession come context manager"
         page = self._context.new_page()
+        if init_script:
+            page.add_init_script(init_script)
         page.goto(url, wait_until="load")
         if self.options.settle_ms:
             page.wait_for_timeout(self.options.settle_ms)
