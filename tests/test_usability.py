@@ -1,4 +1,4 @@
-"""Misure di usabilità U1 (risorse mancanti) e U2 (errori di script), docs/catena.md §6."""
+"""Misure di usabilità U1-U4 e U6-U10, docs/catena.md §6."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import pytest
 
 from a11y_pipeline.measures import NON_MISURABILE, OK, OLTRE_SOGLIA, active_measures
 from a11y_pipeline.runner import check_page
-from a11y_pipeline.usability import PageEvents
+from a11y_pipeline.usability import LoadMeasures, PageContent, PageEvents
 from a11y_pipeline.widths import WidthPlan, parse_width, parse_widths
 
 from .conftest import PAGES, page_uri, serve_directory
@@ -107,3 +107,95 @@ def test_reopened_page_does_not_repeat_the_errors(browser_session):
             page.close()
         assert {m.id: m.valore for m in rows}["U2"] == expected
     assert measure._events == {}  # gli ascoltatori delle pagine chiuse non restano in memoria
+
+
+# --- U3, U4, U6-U10 (punto 5 del §9) -----------------------------------------------------
+
+
+def of_type(cls):
+    [measure] = [m for m in active_measures() if isinstance(m, cls)]
+    return measure
+
+
+def only(result, mid: str):
+    [m] = [m for m in result.measures if m.id == mid]
+    return m
+
+
+def test_load_measures_without_listeners_are_not_measurable():
+    measure = of_type(LoadMeasures)
+    rows = measure.run(object(), "u", BASE, "iniziale", measure.specs)
+    assert {(m.id, m.esito) for m in rows} == {("U3", NON_MISURABILE), ("U6", NON_MISURABILE), ("U7", NON_MISURABILE)}
+
+
+@pytest.mark.browser
+def test_autoplay_weight_and_load_time(browser_session, pages_server):
+    def two_states(page, check):
+        check("iniziale")
+        check("dopo")
+
+    result = check_page(browser_session, f"{pages_server}/caricamento.html", [], two_states,
+                        measures=[of_type(LoadMeasures)])
+    assert result.error is None
+    # Una volta sola: nello stato iniziale, alla larghezza di base.
+    assert sorted((m.id, m.stato) for m in result.measures) == [("U3", "iniziale"), ("U6", "iniziale"),
+                                                               ("U7", "iniziale")]
+    u3 = only(result, "U3")
+    assert (u3.valore, u3.esito, u3.wcag) == (1, OLTRE_SOGLIA, "1.4.2")  # l'audio muto non conta
+    [playing] = u3.dettaglio["in_riproduzione"]
+    assert playing["tag"] == "audio" and playing["src"].endswith("suono.wav")
+    u6 = only(result, "U6")
+    sizes = {p.name: p.stat().st_size for p in (PAGES / "media").iterdir()}
+    assert u6.esito == OK and u6.valore > sizes["grande.png"] + sizes["suono.wav"]
+    assert u6.dettaglio["per_tipo"]["image"] == {"richieste": 1, "byte": pytest.approx(sizes["grande.png"], abs=400)}
+    assert u6.dettaglio["cache_disattivata"] is True
+    u7 = only(result, "U7")
+    assert u7.esito == OK and 0 < u7.valore <= 2500 and u7.dettaglio["load_ms"] is not None
+
+
+@pytest.mark.browser
+def test_page_without_autoplay(browser_session):
+    result = check_page(browser_session, page_uri("moderna.html"), [], measures=[of_type(LoadMeasures)])
+    assert (only(result, "U3").valore, only(result, "U3").esito) == (0, OK)
+
+
+@pytest.mark.browser
+def test_icon_only_controls(browser_session):
+    result = check_page(browser_session, page_uri("comandi.html"), [], measures=[of_type(PageContent)])
+    u4 = only(result, "U4")
+    assert u4.esito == OK and u4.valore == 4  # indicazione: nessuna soglia
+    kinds = {c["selettore"]: (c["tipo"], c["nome"]) for c in u4.dettaglio["comandi"]}
+    # Il nome accessibile non basta; il testo per i lettori di schermo non è testo visibile.
+    assert kinds == {"#chiudi": ("svg", "Chiudi"), "#avanti": ("immagine", "Avanti"), "#cerca": ("immagine", "Cerca"),
+                     "#menu": ("simbolo", "")}
+
+
+@pytest.mark.browser
+def test_plugins_new_windows_and_justified_text(browser_session):
+    def open_window(page, check):
+        check("iniziale")
+        with page.expect_popup() as popup:
+            page.click("#apri")
+        popup.value.close()
+        check("aperta")
+
+    result = check_page(browser_session, page_uri("vecchio-stile.html"), [], open_window,
+                        measures=[of_type(PageContent)])
+    u8 = {m.stato: m for m in result.measures if m.id == "U8"}["iniziale"]
+    assert (u8.valore, u8.esito) == (3, OLTRE_SOGLIA)
+    assert u8.elementi == ["#flash", "#filmato", "#scarica"]  # il param dentro object non conta due volte
+    u9 = {m.stato: m for m in result.measures if m.id == "U9"}
+    assert (u9["iniziale"].valore, u9["iniziale"].elementi) == (1, ["#esterno"])
+    assert u9["aperta"].valore == 2 and u9["aperta"].dettaglio["window_open"] == ["about:blank"]
+    result = check_page(browser_session, page_uri("testo-piccolo.html"), [], measures=[of_type(PageContent)])
+    u10 = only(result, "U10")
+    assert (u10.valore, u10.esito, u10.elementi) == (2, OLTRE_SOGLIA, ["#primo", "#secondo"])
+
+
+@pytest.mark.browser
+def test_modern_page_content(browser_session):
+    # Testo giustificato con la sillabazione, nessun plugin, nessuna finestra nuova, comandi con testo.
+    result = check_page(browser_session, page_uri("moderna.html"), [], measures=[of_type(PageContent)])
+    assert {m.id: (m.valore, m.esito) for m in result.measures} == {
+        "U4": (0, OK), "U8": (0, OK), "U9": (0, OK), "U10": (0, OK),
+    }

@@ -268,7 +268,7 @@ def covered_criteria(measures: list[Measure], widths: list["Width"], base: "Widt
 # una volta sola con l'elenco delle loro MeasureSpec. Le classi si registrano nei moduli
 # elencati in _IMPLEMENTATION_MODULES.
 IMPLEMENTATIONS: dict[str, type] = {}
-_IMPLEMENTATION_MODULES = ("a11y_pipeline.responsive", "a11y_pipeline.usability")
+_IMPLEMENTATION_MODULES = ("a11y_pipeline.responsive", "a11y_pipeline.usability", "a11y_pipeline.technology")
 
 
 def register(*ids: str):

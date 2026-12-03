@@ -89,7 +89,11 @@ class BrowserSession:
     def __enter__(self) -> "BrowserSession":
         self._pw = sync_playwright().start()
         self._browser = self._pw.chromium.launch(
-            channel=self.options.channel, headless=self.options.headless
+            channel=self.options.channel,
+            headless=self.options.headless,
+            # Audio e video possono partire da soli anche con l'audio attivo, come per chi ha già
+            # visitato il sito: altrimenti l'avvio automatico (U3) non si vedrebbe mai.
+            args=["--autoplay-policy=no-user-gesture-required"],
         )
         width, height = self.options.viewport
         self._context = self._browser.new_context(

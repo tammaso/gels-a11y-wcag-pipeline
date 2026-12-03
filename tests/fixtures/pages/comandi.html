@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comandi</title>
+<style>
+  /* R5: comandi sotto 24×24; U4: comandi senza testo visibile; T6: comandi fatti con un'immagine. */
+  body { font: 16px sans-serif; }
+  .icona { width: 16px; height: 16px; padding: 0; border: 0; background: none; }
+  .menu { width: 32px; height: 32px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .carta { cursor: pointer; padding: 20px; border: 1px solid #333; width: 260px; }
+</style>
+</head>
+<body>
+<h1>Comandi</h1>
+<p>
+  <button id="chiudi" class="icona" type="button" aria-label="Chiudi">
+    <svg width="16" height="16" aria-hidden="true"><path d="M1 1L15 15M15 1L1 15" stroke="black" stroke-width="2"/></svg>
+  </button>
+  <a id="avanti" href="#seconda"><img src="media/piccola.png" alt="Avanti" width="40" height="40"></a>
+  <input id="cerca" type="image" src="media/piccola.png" alt="Cerca" width="20" height="20">
+  <button id="menu" class="menu" type="button"><span class="sr-only">Menu</span>☰</button>
+  <input id="spunta" type="checkbox" aria-label="Segna come letto">
+</p>
+<p>Leggi <a id="nel-testo" href="#nota">la nota</a> in fondo alla pagina.</p>
+<div id="carta" class="carta" onclick="this.classList.toggle('scelta')">Scheda del capitolo</div>
+<p id="nota">Nota.</p>
+</body>
+</html>

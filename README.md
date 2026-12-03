@@ -189,7 +189,7 @@ visto tutto (vedi "Limiti noti").
 ### Controllo a 320 px (Reflow, criterio 1.4.10)
 
 Nessuna regola di axe-core misura il Reflow: lo fa la misura **R1** (vedi "Misure di
-responsività e usabilità") alla larghezza `320`, cioè **320×640 px** (`docs/catena.md`, §4). La
+responsività, usabilità e tecnologia") alla larghezza `320`, cioè **320×640 px** (`docs/catena.md`, §4). La
 pagina si riapre già stretta, perché molti script leggono la larghezza solo all'avvio. Con un
 file Excel la larghezza 320 c'è sempre; con gli altri ingressi la aggiunge `--reflow`:
 
@@ -246,25 +246,58 @@ a11y-check oggetti.xlsx --larghezze 320,1280 --larghezze-axe 320,375,1280
   `--viewport`, come prima.
 - Nei risultati ogni errore riporta le larghezze a cui compare.
 
-### Misure di responsività e usabilità
+### Misure di responsività, usabilità e tecnologia
 
 Oltre agli errori WCAG la consolle misura come si comporta la pagina alle varie larghezze
 (`docs/catena.md`, §6). Una misura non è un errore WCAG: è un'indicazione per il restyling, con
-esito `ok`, `oltre_soglia`, `da_verificare` o `non_misurabile` (con il motivo).
+esito `ok`, `oltre_soglia`, `da_verificare`, `indizio` (solo tecnologia) o `non_misurabile`
+(con il motivo). Le soglie segnate "proposta" nel §6 sono da tarare sui primi lanci reali.
 
 | id | misura | dove | esito |
 |---|---|---|---|
 | R1 | `scorrimento_orizzontale_pagina`: di quanti px la pagina è più larga della finestra | ogni larghezza | `ok` fino a 2 px; a 320 è anche il controllo del criterio 1.4.10 |
 | R2 | `scorrimenti_interni`: componenti che scorrono in orizzontale al loro interno, classificati in tabelle, componenti orizzontali (timeline, carousel, slider, swiper, slick, map, mappa) e non classificati | ogni larghezza | `ok` se sono tutti classificati, altrimenti `da_verificare` |
 | R3 | `elementi_fuori_schermo`: elementi visibili tagliati dal bordo della finestra | ogni larghezza | `ok` se nessuno, altrimenti `da_verificare` |
+| R4a | `corpo_testo`: dimensione del testo, mediana pesata sui caratteri | 320, 375, 1920 | `ok` da 16 px |
+| R4b | `lunghezza_righe`: caratteri per riga dei blocchi di testo (≥ 200 caratteri) | 1280, 1920 | `ok` tra 45 e 90 |
+| R5 | `dimensione_comandi`: comandi sotto 24×24 px (in dettaglio anche sotto 44×44), esclusi i link nel testo (collegato a 2.5.8) | 320, 375, 768 | `ok` se nessuno |
+| R6a | `immagini_ingrandite`: immagini ingrandite più di 1,3 volte o con il lato maggiore sotto 450 px | 375, 1280, 1920 | `ok` se nessuna |
+| R6b | `immagini_deformate`: deformazione delle proporzioni, in % | ogni larghezza | `ok` fino al 5 % |
+| R6c | `media_non_adattivi`: video, iframe, object, embed, canvas più larghi della finestra | 320, 375 | `ok` se nessuno |
+| R8 | `copertura_elementi_fissi`: quota della finestra coperta da elementi fissi e sticky | 812h, 375 | `ok` fino al 30 % |
+| R9 | `larghezza_contenuto_schermi_grandi`: larghezza del blocco principale / finestra | 1920 | indicazione (sempre `ok`) |
 | R10 | `meta_viewport`: assente, larghezza fissa, zoom bloccato (collegato a 1.4.4) | una volta, alla base | `ok` con `width=device-width` e zoom libero |
 | U1 | `risorse_mancanti`: immagini, script, fogli di stile, audio e video con risposta 4xx/5xx | alla base, in ogni stato | `ok` se nessuna |
 | U2 | `errori_script`: eccezioni JavaScript e messaggi di errore della console | alla base, in ogni stato | `ok` se nessuno (solo un'indicazione) |
+| U3 | `avvio_automatico`: audio o video che suonano da soli 3 s dopo il caricamento (collegato a 1.4.2) | una volta, alla base | `ok` se nessuno |
+| U4 | `comandi_solo_icona`: comandi senza testo visibile, anche con un nome accessibile | alla base, in ogni stato | indicazione (sempre `ok`) |
+| U6 | `peso_pagina`: byte scaricati, con la ripartizione per tipo | una volta, alla base | soglia da decidere (sempre `ok`) |
+| U7 | `tempo_caricamento`: Largest Contentful Paint, in ms | una volta, alla base | `ok` fino a 2500 ms |
+| U8 | `plugin`: object, embed, applet, file .swf | alla base, in ogni stato | `ok` se nessuno |
+| U9 | `finestre_esterne`: collegamenti con `target=_blank` e chiamate a `window.open` | alla base, in ogni stato | indicazione (sempre `ok`) |
+| U10 | `giustificato_senza_sillabazione`: blocchi di testo giustificati senza `hyphens: auto` | alla base, in ogni stato | `ok` se nessuno |
+| T1 | `caratteri_usati`: famiglie di caratteri effettive, web o di sistema | una volta, alla base | sempre `indizio` |
+| T2 | `contenitore_larghezza_fissa`: blocco principale largo uguale a 1280 e 1920, tra 760 e 1030 px | 1280 e 1920 (si riporta alla seconda) | `indizio` o `ok` |
+| T3 | `tabelle_di_impaginazione` | una volta, alla base | `indizio` o `ok` |
+| T4 | `gif_animate`: GIF con più di un fotogramma (e quelle che non si sono potute controllare) | una volta, alla base | `indizio` o `ok` |
+| T5 | `elementi_html_superati`: font, center, marquee... e bgcolor, align su body e tabelle | una volta, alla base | `indizio` o `ok` |
+| T6 | `pulsanti_immagine`: input type=image, link e pulsanti fatti solo di un'immagine con alt | una volta, alla base | `indizio` o `ok` |
 
-Definizioni e soglie stanno in `src/a11y_pipeline/data/misure.yaml`: si cambiano senza toccare
-il codice. U1 e U2 riportano in ogni stato solo le risorse e gli errori nuovi. Le misure
-finiscono in `misure.csv` e nel dettaglio degli oggetti; fuori dalla catena, in `report.json`
-(`measures` di ogni pagina). Il report HTML non le mostra.
+Definizioni, metodi e soglie stanno in `src/a11y_pipeline/data/misure.yaml`: si cambiano senza
+toccare il codice. U1 e U2 riportano in ogni stato solo le risorse e gli errori nuovi. Le
+misure finiscono in `misure.csv` e nel dettaglio degli oggetti; fuori dalla catena, in
+`report.json` (`measures` di ogni pagina). Il report HTML non le mostra.
+
+- **Tempi.** U3, U6 e U7 si misurano dopo almeno 3 s dal caricamento e, per il peso, quando
+  per 1 s non parte né finisce nessuna richiesta (al massimo 10 s): ogni oggetto richiede
+  qualche secondo in più.
+- **Cache.** La cache del browser è disattivata (CDP di Chrome) su tutte le pagine aperte: peso
+  e tempi sono quelli di una prima visita e non dipendono dagli oggetti controllati prima.
+- **Avvio automatico.** Il browser si apre con `--autoplay-policy=no-user-gesture-required`:
+  audio e video possono partire da soli con l'audio attivo, come per chi ha già visitato il
+  sito; senza, Chrome li bloccherebbe e U3 non li vedrebbe mai.
+- **Immagini.** Le misure sulle immagini attendono che siano caricate (al massimo 5 s, più un
+  margine di 200 ms); quelle con `loading=lazy` fuori dallo schermo non si aspettano.
 
 ### Impronta del modello
 
@@ -363,7 +396,7 @@ richiesti dalla EN 301 549 v3.2.1), `nessuno` (solo report).
 ## Test
 
 ```bash
-pytest                 # unit test + test con browser su pagine di prova (circa un minuto)
+pytest                 # unit test + test con browser su pagine di prova (circa due minuti)
 pytest -m act          # regressione sui test case ACT del W3C (circa 6 minuti)
 ```
 
@@ -396,10 +429,12 @@ src/a11y_pipeline/
   browser.py        Playwright: apertura pagine, viewport, login, banner
   runner.py         pagine × stati × larghezze × motori e misure; caricamento degli scenari
   widths.py         larghezze della finestra provate in un lancio (--larghezze)
-  measures.py       formato, soglie e catalogo delle misure di responsività e usabilità
+  measures.py       formato, soglie e catalogo delle misure di responsività, usabilità e tecnologia
   data/misure.yaml  definizioni e soglie delle misure
-  responsive.py     misure R1, R2, R3 (e criterio 1.4.10 a 320 px) e R10
-  usability.py      misure U1 e U2, dagli eventi della pagina
+  pagejs.py         funzioni JavaScript comuni alle misure (visibilità, selettori, blocchi di testo)
+  responsive.py     misure R1-R6, R8-R10 (e criterio 1.4.10 a 320 px) e T2
+  usability.py      misure U1-U4, U6-U10: eventi, rete e contenuto della pagina
+  technology.py     misure T1, T3-T6 (segni di età: solo indizi)
   fingerprint.py    impronta del modello (risorse, librerie, generatore, struttura)
   series.py         confronto con il registro delle serie (--serie)
   output.py         uscita di un lancio da Excel: lancio.json, riepilogo.csv, misure.csv, oggetti/
@@ -412,6 +447,7 @@ src/a11y_pipeline/
 tests/              unit test, test con browser, regressione ACT
   fixtures/oggetti.xlsx   Excel di prova (si rigenera con fixtures/crea_oggetti_xlsx.py)
   fixtures/serie/         registro delle serie di prova, con un dettaglio di riferimento
+  fixtures/pages/media/   immagini e suono delle pagine di prova (si rifanno con fixtures/crea_media.py)
 examples/           esempio di scenario
 docs/catena.md      la catena di analisi e restyling di cui la consolle è il primo anello
 ```
@@ -428,8 +464,8 @@ si inietta nella pagina; poi va registrato in `get_engine()`.
 
 1. La definizione (nome, categoria, larghezze, unità, soglia, criterio WCAG collegato) va in
    `data/misure.yaml`.
-2. Il modo di misurare è una classe registrata con `@register("ID")` (vedi `responsive.py` e
-   `usability.py`), con `run(page, page_url, width, state, specs)` che restituisce i risultati
+2. Il modo di misurare è una classe registrata con `@register("ID")` (vedi `responsive.py`,
+   `usability.py` e `technology.py`), con `run(page, page_url, width, state, specs)` che restituisce i risultati
    (`spec.result(...)`). Una classe può eseguire più misure che guardano gli stessi elementi.
    Se deve ascoltare gli eventi fin dal caricamento, ha anche `attach(page)`.
 3. Una pagina di prova in `tests/fixtures/pages/` con almeno un caso che la fa scattare e uno
@@ -463,6 +499,16 @@ si inietta nella pagina; poi va registrato in `get_engine()`.
   un'altezza di 256 px.
 - U1 e U2 si misurano solo alla larghezza di base: le risorse caricate solo dalle versioni
   strette della pagina non vengono controllate.
+- R5 non calcola l'eccezione di spaziatura del criterio 2.5.8: è solo un'indicazione. U4
+  riconosce i caratteri icona dal nome del font (icon, awesome, material, symbol...) e dai
+  caratteri ad uso privato di Unicode.
+- R9 e T2 trovano il blocco principale scendendo da body nel figlio più grande: con
+  impaginazioni insolite (contenuto e barra laterale affiancati, blocchi posizionati) il blocco
+  trovato può essere solo una parte del contenuto.
+- U6 conta le richieste finite entro il momento della misura: audio e video in streaming
+  restano "in corso" e non contano. U7 dipende dalla rete del PC che lancia.
+- T4 scarica le GIF per contarne i fotogrammi (con i cookie della sessione): quelle che non si
+  possono scaricare contano come possibili GIF animate.
 
 ## Licenze e attribuzioni
 

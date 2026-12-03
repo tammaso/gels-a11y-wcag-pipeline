@@ -1,4 +1,4 @@
-"""Misure di responsività R1, R2, R3, R10 (docs/catena.md, §6) e criterio WCAG 1.4.10 da R1 a 320."""
+"""Misure di responsività R1-R6, R8-R10 (docs/catena.md, §6) e criterio WCAG 1.4.10 da R1 a 320."""
 
 from __future__ import annotations
 
@@ -8,10 +8,21 @@ import pytest
 
 from a11y_pipeline.engines.axe import AxeEngine
 from a11y_pipeline.explore import ExploreConfig, explore_site
-from a11y_pipeline.measures import DA_VERIFICARE, OK, OLTRE_SOGLIA, active_measures, load_specs
+from a11y_pipeline.measures import DA_VERIFICARE, NON_MISURABILE, OK, OLTRE_SOGLIA, active_measures, load_specs
 from a11y_pipeline.models import Finding, Outcome, ScStatus, StepOutcome
 from a11y_pipeline.report import build_report, summarize
-from a11y_pipeline.responsive import LayoutMeasures, MetaViewport, reflow_findings, viewport_problems
+from a11y_pipeline.responsive import (
+    ControlSize,
+    FixedCoverage,
+    ImageMeasures,
+    LayoutMeasures,
+    MainBlock,
+    MetaViewport,
+    TextMeasures,
+    reflow_findings,
+    viewport_problems,
+    weighted_median,
+)
 from a11y_pipeline.runner import check_page
 from a11y_pipeline.widths import WidthPlan, parse_width, parse_widths
 
@@ -274,3 +285,115 @@ def test_exploration_restores_the_state_changed_by_the_check(browser_session, tm
     checked = [s.path for s in results[0].steps if s.outcome is StepOutcome.CHECKED]
     # Il controllo chiude il menu: per provare "Dettagli" l'esplorazione lo riapre.
     assert "Menu → Dettagli" in checked
+
+
+# --- R4a, R4b, R5, R6a-c, R8, R9 (punto 5 del §9) -------------------------------------------
+
+
+def measures_of(*classes) -> list:
+    return [m for m in active_measures() if isinstance(m, classes)]
+
+
+def run_widths(browser_session, name: str, widths: str, *classes):
+    plan = WidthPlan(BASE, parse_widths(widths), {"1280"})
+    result = check_page(browser_session, page_uri(name), [], plan=plan, measures=measures_of(*classes))
+    assert result.error is None and not result.warnings
+    return result
+
+
+def values(result, mid: str) -> dict:
+    return {m.larghezza: (m.valore, m.esito) for m in result.measures if m.id == mid}
+
+
+def test_weighted_median():
+    assert weighted_median([(12, 10), (24, 1)]) == 12  # pochi caratteri grandi (titoli) non spostano la mediana
+    assert weighted_median([(12, 1), (18, 3)]) == 18
+    assert weighted_median([]) is None
+
+
+@pytest.mark.browser
+def test_small_text_and_long_lines(browser_session):
+    result = run_widths(browser_session, "testo-piccolo.html", "320,375,1280,1920", TextMeasures)
+    assert values(result, "R4a") == {w: (12, OLTRE_SOGLIA) for w in ("320", "375", "1920")}
+    r4a = measured(result, "R4a", "320")
+    assert r4a.dettaglio["quota_sotto_14"] == 100.0
+    # Anche la legenda, visibile benché dentro un contenitore alto 0 px.
+    assert r4a.elementi == ["#legenda", "#primo", "#secondo"]
+    r4b = values(result, "R4b")
+    assert set(r4b) == {"1280", "1920"} and all(v > 90 and e == OLTRE_SOGLIA for v, e in r4b.values())
+
+
+@pytest.mark.browser
+def test_readable_text(browser_session):
+    result = run_widths(browser_session, "moderna.html", "320,1280,1920", TextMeasures)
+    assert values(result, "R4a") == {"320": (18, OK), "1920": (18, OK)}
+    assert values(result, "R4b") == {"1280": (72, OK), "1920": (72, OK)}  # 648 px / (18 × 0,5)
+    # Il testo a 10 px per i soli lettori di schermo non conta.
+    assert measured(result, "R4a", "320").dettaglio["minimo"] == 18
+    assert measured(result, "R4b", "1280").dettaglio == {"blocchi": 2, "minimo": 72, "massimo": 72, "fuori_intervallo": 0}
+
+
+@pytest.mark.browser
+def test_text_not_measurable_without_text(browser_session):
+    result = run_widths(browser_session, "contenitore-fisso.html", "1280", TextMeasures)
+    [r4b] = result.measures
+    assert r4b.esito == NON_MISURABILE and "200" in r4b.dettaglio["motivo"]
+
+
+@pytest.mark.browser
+def test_small_controls(browser_session):
+    result = run_widths(browser_session, "comandi.html", "1280,375", ControlSize)
+    r5 = measured(result, "R5", "375")
+    assert (r5.valore, r5.esito) == (3, OLTRE_SOGLIA)
+    assert set(r5.elementi) == {"#spunta", "#chiudi", "#cerca"}  # il link nel testo non conta
+    assert r5.dettaglio["sotto_44"] == 4 and r5.wcag == "2.5.8"
+
+
+@pytest.mark.browser
+def test_large_controls(browser_session):
+    # La casella di spunta è piccola, ma con la sua etichetta supera i 24 px.
+    result = run_widths(browser_session, "moderna.html", "1280,320,768", ControlSize)
+    assert values(result, "R5") == {"320": (0, OK), "768": (0, OK)}
+    assert measured(result, "R5", "320").dettaglio["comandi"] == 3
+
+
+@pytest.mark.browser
+def test_enlarged_distorted_images_and_wide_media(browser_session):
+    result = run_widths(browser_session, "immagini.html", "1280,320,375", ImageMeasures)
+    r6a = measured(result, "R6a", "1280")
+    assert (r6a.valore, r6a.esito, r6a.elementi) == (1, OLTRE_SOGLIA, ["#sgranata"])
+    [item] = r6a.dettaglio["elenco"]
+    assert item["rapporto"] == 3.0 and item["ingrandita"] and item["piccola"]
+    assert r6a.dettaglio["immagini"] == 2  # il distanziatore e la GIF piccola non contano
+    r6b = measured(result, "R6b", "320")
+    assert (r6b.valore, r6b.esito, r6b.elementi) == (200, OLTRE_SOGLIA, ["#schiacciata"])
+    assert values(result, "R6c") == {"320": (1, OLTRE_SOGLIA), "375": (1, OLTRE_SOGLIA)}
+    assert measured(result, "R6c", "320").elementi == ["#video"]
+
+
+@pytest.mark.browser
+def test_adaptive_images(browser_session):
+    result = run_widths(browser_session, "immagini-adattive.html", "1280,320,1920", ImageMeasures)
+    assert values(result, "R6a") == {"1280": (0, OK), "1920": (0, OK)}
+    assert values(result, "R6b") == {w: (0, OK) for w in ("1280", "320", "1920")}
+    assert values(result, "R6c") == {"320": (0, OK)}
+
+
+@pytest.mark.browser
+def test_fixed_elements_on_short_screens(browser_session):
+    result = run_widths(browser_session, "fissi.html", "1280,375,812h", FixedCoverage)
+    short, tall = measured(result, "R8", "812h"), measured(result, "R8", "375")
+    assert short.esito == OLTRE_SOGLIA and 45 < short.valore < 52  # (100 + 80) / 375
+    assert tall.esito == OK and 20 < tall.valore < 24  # (100 + 80) / 812
+    assert short.elementi == ["#testata", "#piede"]  # il menu fisso dentro la testata conta con lei
+    assert short.dettaglio["a_tutto_schermo"] == ["#sfondo"]
+
+
+@pytest.mark.browser
+def test_main_block_width_on_large_screens(browser_session):
+    result = run_widths(browser_session, "contenitore-fisso.html", "1280,1920", MainBlock)
+    r9 = measured(result, "R9", "1920")
+    assert (r9.valore, r9.esito, r9.elementi) == (50.0, OK, ["#pagina"])
+    result = run_widths(browser_session, "moderna.html", "1280,1920", MainBlock)
+    # main: 36em di 18 px più 16 px di padding per lato.
+    assert measured(result, "R9", "1920").valore == pytest.approx((648 + 32) / 1920 * 100, abs=0.1)
