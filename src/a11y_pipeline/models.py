@@ -9,6 +9,10 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from a11y_pipeline.measures import Measurement
 
 
 class Outcome(str, Enum):
@@ -47,6 +51,7 @@ class Finding:
     help_url: str
     impact: str | None = None
     act_rule_ids: tuple[str, ...] = ()
+    width: str | None = None  # larghezza della finestra (§4): "1280", "320"...; None se non nota
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -123,3 +128,5 @@ class PageResult:
     non_html: bool = False  # video, audio, PDF, immagini...: nessun controllo HTML
     input_ids: list[str] = field(default_factory=list)  # righe del file Excel a cui appartiene
     categoria: str | None = None
+    widths: list[str] = field(default_factory=list)  # larghezze a cui è stata controllata (prima la base)
+    measures: list["Measurement"] = field(default_factory=list)

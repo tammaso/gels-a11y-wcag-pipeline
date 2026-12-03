@@ -116,9 +116,10 @@ a11y-check oggetti.xlsx --esplora
   ambito e i suoi limiti (`--max-pagine`, `--max-stati`, `--max-azioni` valgono per oggetto).
 - Il file Excel non viene mai modificato. Va indicato da solo, senza altri indirizzi.
 
-Nel report c'è una sezione "File Excel" con le righe che hanno un problema (senza URL, URL non
-valido, non raggiungibile, file non HTML, errore); `report.json` ha in `ingresso` tutte le
-righe, con esito, stato HTTP, tipo di contenuto e dimensione.
+Con un file Excel la consolle prova più larghezze nello stesso lancio (vedi "Più larghezze in
+un lancio") e scrive una cartella di risultati per gli anelli successivi della catena (vedi
+"Risultati"). Nel report HTML c'è una sezione "File Excel" con le righe che hanno un problema
+(senza URL, URL non valido, non raggiungibile, file non HTML, errore).
 
 ### File non HTML e pagine che non si aprono
 
@@ -209,21 +210,74 @@ Per ogni elemento il report indica la posizione e la larghezza a 320 px, per tro
 Gli elementi fissi (`position: fixed`) e quelli tagliati dal loro contenitore non contano.
 Il motore misura soltanto: sovrapposizioni, testi tagliati e leggibilità a 320 px vanno
 guardati a mano. Per far controllare ad axe-core anche la versione stretta della pagina
-(contrasti, etichette, dimensione dei comandi) si lancia un secondo controllo con
-`--viewport 320x640`.
+(contrasti, etichette, dimensione dei comandi) si aggiunge `--larghezze 1280,320` (con un file
+Excel è già così).
 
 Con `--esplora`, se il cambio di larghezza modifica la pagina (per esempio un menu che si chiude
 quando la finestra si stringe), l'esplorazione riapre lo stato prima di provare il comando
 successivo.
 
+### Più larghezze in un lancio
+
+Un solo lancio prova più larghezze della finestra (`docs/catena.md`, §4):
+
+| nome | dimensione | perché |
+|---|---|---|
+| `320` | 320×640 | WCAG 1.4.10 Reflow |
+| `375` | 375×812 | telefono |
+| `768` | 768×1024 | tablet verticale |
+| `1024` | 1024×768 | tablet orizzontale, PC piccoli |
+| `1280` | 1280×800 | PC |
+| `1920` | 1920×1080 | LIM, proiettori, schermi grandi |
+| `812h` | 812×375 | telefono in orizzontale |
+
+```bash
+a11y-check oggetti.xlsx                                  # tutte; axe a 1280 e 320
+a11y-check pagina.html --larghezze 1280,320              # anche fuori dalla catena
+a11y-check oggetti.xlsx --larghezze 320,1280 --larghezze-axe 320,375,1280
+```
+
+- Le pagine si aprono e si esplorano (stati, `--esplora`, `--scenario`) alla larghezza di
+  `--viewport`, per default 1280×800. A ogni altra larghezza la pagina si riapre già della
+  dimensione giusta, perché molti script leggono la larghezza solo all'avvio, e si controlla
+  lo stato iniziale, dall'inizio della pagina.
+- axe-core gira per default solo a 1280 e 320, per non moltiplicare i tempi (`--larghezze-axe`
+  per cambiarle). Le altre larghezze servono alle misure di responsività: una larghezza a cui
+  non c'è niente da eseguire non si apre nemmeno.
+- Con un file Excel il default è `tutte`; con gli altri ingressi solo la larghezza di
+  `--viewport`, come prima.
+- Nei risultati ogni errore riporta le larghezze a cui compare.
+
+Il controllo `--reflow` resta quello descritto sopra (320×256 px, ogni stato, finestra
+ristretta senza ricaricare).
+
 Altre opzioni: `a11y-check --help`.
 
 ### Risultati
 
-Nella cartella `a11y-report/` (modificabile con `-o`):
+Con URL, file, cartelle, elenchi e sitemap, nella cartella `a11y-report/` (modificabile con `-o`):
 
 - `report.html`: report leggibile, in italiano, con lo stato dei 55 criteri e il dettaglio per pagina;
 - `report.json`: gli stessi dati per altri programmi (pipeline, fogli di calcolo, confronti nel tempo).
+
+Con un file Excel la consolle scrive i dati per gli anelli successivi della catena
+(`docs/catena.md`, §5) in una cartella nuova per ogni lancio, per default
+`uscite/<AAAA-MM-GG_hhmm>_<nome del file Excel>/` (con `-o` un'altra, purché non contenga già
+un lancio):
+
+| file | contenuto |
+|---|---|
+| `lancio.json` | versione dello schema, della consolle e di axe-core, date e durata, file Excel e foglio, larghezze, misure, opzioni, conteggi degli esiti |
+| `riepilogo.csv` | una riga per ogni riga del file Excel, anche quelle con problemi di ingresso: esito, risposta, errori WCAG, misure oltre soglia, stati, durata, file di dettaglio |
+| `misure.csv` | una riga per oggetto × misura × larghezza × stato, con `input_id` in prima colonna |
+| `oggetti/<foglio>_<riga>.json` | dettaglio di un oggetto: risposta, errori WCAG raggruppati (stati e larghezze in cui compaiono), misure, pagine, esplorazione |
+| `report.html` | il report per il controllo a occhio (si toglie con `--no-html`) |
+
+Le righe con lo stesso URL hanno un dettaglio solo, quello della prima riga (`uguale_a`). I CSV
+sono in UTF-8 con la virgola come separatore. Le misure di responsività e usabilità e il
+confronto con le serie arrivano con i punti successivi del §9: per ora `misure.csv` ha solo
+l'intestazione e `classificazione` vale `non_confrontato`. La struttura è indicata da
+`schema_version`, che aumenta a ogni modifica.
 
 Gli esiti usano il vocabolario W3C [EARL](https://www.w3.org/TR/EARL10-Schema/):
 `failed` (errore) e `cantTell` (da verificare). Gli errori trovati dentro iframe di altre
@@ -244,7 +298,7 @@ richiesti dalla EN 301 549 v3.2.1), `nessuno` (solo report).
 ## Test
 
 ```bash
-pytest                 # unit test + test con browser su pagine di prova (circa 5 secondi)
+pytest                 # unit test + test con browser su pagine di prova (circa un minuto)
 pytest -m act          # regressione sui test case ACT del W3C (circa 6 minuti)
 ```
 
@@ -275,7 +329,11 @@ src/a11y_pipeline/
   excel.py          ingresso da file Excel: oggetti con URL, categoria e input_id
   sources.py        da URL, file, cartelle, elenchi e sitemap all'elenco di pagine
   browser.py        Playwright: apertura pagine, viewport, login, banner
-  runner.py         pagine × stati × motori; caricamento degli scenari
+  runner.py         pagine × stati × larghezze × motori e misure; caricamento degli scenari
+  widths.py         larghezze della finestra provate in un lancio (--larghezze)
+  measures.py       formato, soglie e catalogo delle misure di responsività e usabilità
+  data/misure.yaml  definizioni e soglie delle misure
+  output.py         uscita di un lancio da Excel: lancio.json, riepilogo.csv, misure.csv, oggetti/
   explore.py        esplorazione automatica di pagine e stati (--esplora)
   engines/axe.py    axe-core iniettato nella pagina e in ogni iframe (runPartial/finishRun)
   engines/reflow.py misura a 320×256 px dello scorrimento orizzontale (1.4.10, --reflow)

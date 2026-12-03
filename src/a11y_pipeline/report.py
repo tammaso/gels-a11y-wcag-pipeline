@@ -20,12 +20,15 @@ DISCLAIMER = (
 )
 
 
+def _key(f: Finding) -> tuple:
+    return (f.page_url, f.frame_url, f.engine, f.rule_id, f.selector, f.sc, f.outcome)
+
+
 def unique(findings: list[Finding]) -> list[Finding]:
-    """Toglie i doppioni dello stesso problema rilevato in più stati della stessa pagina."""
+    """Toglie i doppioni dello stesso problema rilevato in più stati o larghezze della stessa pagina."""
     seen: dict[tuple, Finding] = {}
     for f in findings:
-        key = (f.page_url, f.frame_url, f.engine, f.rule_id, f.selector, f.sc, f.outcome)
-        seen.setdefault(key, f)
+        seen.setdefault(_key(f), f)
     return list(seen.values())
 
 
@@ -103,18 +106,26 @@ def build_report(
     engines: list[dict],
     exploration: dict | None = None,
     ingresso: dict | None = None,
+    widths: list[dict] | None = None,
 ) -> dict:
     """``engines``: nome, versione, opzioni e, se noti, criteri coperti (``criteria``) di ogni motore.
 
     ``exploration``: riepilogo dell'esplorazione automatica (ambito, limiti, pagine non controllate).
     ``ingresso``: con un file Excel, foglio, colonne e righe con il loro esito (``excel.ExcelInput.to_dict``).
+    ``widths``: larghezze provate (``WidthPlan.to_list``), se più di una.
     """
     catalog = load_catalog()
     findings = [f for r in results for f in r.findings]
     deduped = unique(findings)
+    widths_of: dict[tuple, list[str]] = {}  # stesso problema: a quali larghezze compare
+    for f in findings:
+        seen = widths_of.setdefault(_key(f), [])
+        if f.width and f.width not in seen:
+            seen.append(f.width)
 
     def enrich(f: Finding) -> dict:
         data = f.to_dict()
+        data["widths"] = widths_of.get(_key(f), [])
         criterion = catalog.get(f.sc)
         data["in_catalog"] = criterion is not None
         if criterion:
@@ -133,6 +144,7 @@ def build_report(
             "input_ids": r.input_ids,
             "categoria": r.categoria,
             "states": r.states,
+            "widths": r.widths,
             "error": r.error,
             "non_html": r.non_html,
             "warnings": r.warnings,
@@ -160,6 +172,8 @@ def build_report(
         report["exploration"] = exploration
     if ingresso is not None:
         report["ingresso"] = ingresso
+    if widths is not None:
+        report["widths"] = widths
     return report
 
 
@@ -220,6 +234,7 @@ def render_html(report: dict) -> str:
         f'<p>Generato il {escape(report["generated_at"])} con {escape(engines)}. '
         f'Riferimento di legge: {escape(report["legal_reference"])}.</p>',
         f'<p class="note">{escape(report["disclaimer"])}</p>',
+        *_render_widths(report.get("widths")),
         '<h2 id="sintesi">Sintesi</h2><ul class="cards">',
         f'<li><strong>{sum(1 for p in report["pages"] if not p["error"] and not p.get("non_html"))}</strong> '
         "pagine controllate</li>",
@@ -269,6 +284,7 @@ def render_html(report: dict) -> str:
     out.append("</tbody></table>")
 
     out.append('<h2 id="dettaglio">Dettaglio per pagina</h2>')
+    engine_widths = [w for w in report.get("widths") or [] if w["motori_wcag"]]
     by_page: dict[str, list[dict]] = {}
     for f in findings:
         by_page.setdefault(f["page_url"], []).append(f)
@@ -305,6 +321,8 @@ def render_html(report: dict) -> str:
                 extra.append("WCAG 2.2, non ancora obbligatorio")
             if f["state"] != "iniziale":
                 extra.append(f'stato: {f["state"]}')
+            if len(engine_widths) > 1 and f.get("widths"):
+                extra.append("larghezze: " + ", ".join(f["widths"]))
             note = f' ({", ".join(extra)})' if extra else ""
             html_snippet = f["html"] if len(f["html"]) <= 300 else f["html"][:300] + "…"
             out.append(
@@ -318,6 +336,28 @@ def render_html(report: dict) -> str:
 
     out.append("</main></body></html>")
     return "\n".join(out)
+
+
+def _render_widths(widths: list[dict] | None) -> list[str]:
+    if not widths or len(widths) < 2:
+        return []
+    parts, idle = [], []
+    for w in widths:
+        size = w["dimensione"].replace("x", "×")
+        notes = [n for n, on in (("base, con gli stati", w["base"]), ("WCAG", w["motori_wcag"])) if on]
+        if w["misure"]:
+            notes.append("misure " + " ".join(w["misure"]))
+        if notes:
+            parts.append(f'{size} ({", ".join(notes)})')
+        else:
+            idle.append(size)
+    text = "Larghezze della finestra: " + "; ".join(parts) + "."
+    if idle:
+        text += f" Richieste ma senza controlli da eseguire: {', '.join(idle)}."
+    return [
+        f"<p>{escape(text)} Alle larghezze diverse dalla base la pagina si riapre e si controlla solo "
+        "lo stato iniziale.</p>"
+    ]
 
 
 def _file_description(page: dict) -> str:

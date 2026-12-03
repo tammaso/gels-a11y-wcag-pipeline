@@ -1,0 +1,20 @@
+# Misure di responsività, usabilità e tecnologia (docs/catena.md, §5 e §6).
+#
+# Qui stanno le definizioni e le soglie: si cambiano senza toccare il codice.
+# Ogni misura:
+#
+#   id:          R1, U3, T5... (come nel §6)
+#   nome:        nome in minuscolo con i trattini bassi (es. scorrimento_orizzontale_pagina)
+#   categoria:   responsivita | usabilita | tecnologia | modello
+#   descrizione: cosa dice la misura
+#   metodo:      come si misura
+#   larghezze:   tutte | una_volta | elenco di nomi del §4 (es. ["320", "375", "1920"])
+#                "una_volta": alla larghezza di base, nello stato iniziale
+#   unita:       px, %, ms, numero... (facoltativa)
+#   soglia:      "<= 2", ">= 16", "45-90" danno da sole ok / oltre_soglia; un testo diverso
+#                (o nessuna soglia) vuol dire che l'esito lo decide la misura
+#   wcag:        criterio WCAG collegato, se c'è (es. "1.4.10"); non sostituisce l'esito WCAG
+#
+# Le misure si aggiungono qui insieme alla loro implementazione (punti 3, 5 e 6 del §9).
+
+misure: []

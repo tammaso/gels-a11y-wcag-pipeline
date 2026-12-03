@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import functools
 import hashlib
 import http.server
@@ -63,7 +64,8 @@ def run_cli(args, capsys) -> tuple[int, str, str]:
 
 
 def browser_args(out_dir) -> list[str]:
-    args = ["-o", str(out_dir), "--settle-ms", "100"]
+    """Opzioni per i lanci di prova; senza ``out_dir`` vale la cartella di default."""
+    args = ["--settle-ms", "100"] + (["-o", str(out_dir)] if out_dir is not None else [])
     if os.environ.get("A11Y_BROWSER_CHANNEL"):
         args += ["--browser-channel", os.environ["A11Y_BROWSER_CHANNEL"]]
     return args
@@ -269,22 +271,25 @@ def test_excel_launch_end_to_end(axe_path, media_site, tmp_path, capsys):
             (f"{base}/manca.html", "Schede"),
             (None, "Carte"),
         ])
-        code, out, _ = run_cli([path, *browser_args(tmp_path / "out")], capsys)
+        code, out, _ = run_cli([path, *browser_args(tmp_path / "out"), "--larghezze", "1280"], capsys)
     finally:
         server.shutdown()
-    report = json.loads((tmp_path / "out" / "report.json").read_text("utf-8"))
-    rows = {r["input_id"]: r for r in report["ingresso"]["righe"]}
+    with (tmp_path / "out" / "riepilogo.csv").open(encoding="utf-8", newline="") as handle:
+        rows = {r["input_id"]: r for r in csv.DictReader(handle)}
     assert [rows[f"Oggetti!{n}"]["esito_ingresso"] for n in range(2, 7)] == [
         OK, OK, NON_HTML, NON_RAGGIUNGIBILE, URL_ASSENTE
     ]
     assert rows["Oggetti!3"]["uguale_a"] == "Oggetti!2"
-    assert rows["Oggetti!4"]["content_type"] == "video/mp4" and rows["Oggetti!4"]["dimensione_byte"] == 2048
-    assert rows["Oggetti!5"]["http_status"] == 404
-    pages = {p["url"]: p for p in report["pages"]}
-    assert len(pages) == 3  # l'URL ripetuto si analizza una volta sola
-    assert pages[f"{base}/oggetto.html"]["input_ids"] == ["Oggetti!2", "Oggetti!3"]
-    assert pages[f"{base}/oggetto.html"]["categoria"] == "Schede"
-    assert pages[f"{base}/oggetto.html"]["states"] == ["iniziale"]
+    assert rows["Oggetti!4"]["content_type"] == "video/mp4" and rows["Oggetti!4"]["dimensione_byte"] == "2048"
+    assert rows["Oggetti!5"]["http_status"] == "404"
+    # L'URL ripetuto si analizza una volta sola: un dettaglio per URL.
+    assert sorted(p.name for p in (tmp_path / "out" / "oggetti").iterdir()) == [
+        "Oggetti_2.json", "Oggetti_4.json", "Oggetti_5.json"
+    ]
+    detail = json.loads((tmp_path / "out" / "oggetti" / "Oggetti_2.json").read_text("utf-8"))
+    assert detail["input_ids"] == ["Oggetti!2", "Oggetti!3"]
+    assert detail["categoria"] == "Schede"
+    assert detail["pagine"][0]["stati"] == ["iniziale"]
     assert code == 2  # una pagina non raggiungibile, come per gli altri ingressi
     assert "non_raggiungibile: 1" in out
     assert "File Excel" in (tmp_path / "out" / "report.html").read_text("utf-8")
@@ -306,12 +311,17 @@ def test_exploration_is_separate_for_each_object(axe_path, tmp_path, capsys):
         code, _, _ = run_cli([path, "--esplora", "--max-pagine", "1", *browser_args(tmp_path / "out")], capsys)
     finally:
         server.shutdown()
-    report = json.loads((tmp_path / "out" / "report.json").read_text("utf-8"))
+    out = tmp_path / "out"
     # I limiti valgono per oggetto: con una pagina sola ciascuno, si controllano entrambi.
-    assert [(p["url"], p["input_ids"]) for p in report["pages"]] == [
-        (f"{base}/a.html", ["Oggetti!2"]),
-        (f"{base}/b.html", ["Oggetti!3"]),
-    ]
-    assert report["exploration"]["per_object"] is True
-    assert [r["esito_ingresso"] for r in report["ingresso"]["righe"]] == [OK, OK]
+    details = [json.loads((out / "oggetti" / f"Oggetti_{n}.json").read_text("utf-8")) for n in (2, 3)]
+    assert [[p["url"] for p in d["pagine"]] for d in details] == [[f"{base}/a.html"], [f"{base}/b.html"]]
+    for detail in details:
+        exploration = detail["esplorazione"]
+        assert exploration["pagine_controllate"] == 1 and exploration["limiti"]["pagine"] == 1
+        assert exploration["pagine_non_controllate"][0]["motivo"] == "limite di pagine raggiunto"
+        assert detail["pagine"][0]["larghezze"] == ["1280", "320"]  # anche esplorando, le altre larghezze
+        assert "comandi" in detail["pagine"][0]
+    with (out / "riepilogo.csv").open(encoding="utf-8", newline="") as handle:
+        assert [r["esito_ingresso"] for r in csv.DictReader(handle)] == [OK, OK]
+    assert json.loads((out / "lancio.json").read_text("utf-8"))["opzioni"]["esplora"] is True
     assert code in (0, 1)

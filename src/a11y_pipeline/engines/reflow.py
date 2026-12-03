@@ -207,6 +207,7 @@ class ReflowEngine:
                 message=message,
                 help_url=HELP_URL,
                 impact="serious" if outcome is Outcome.FAILED else None,
+                width=f"{self.width}x{self.height}",
             )
 
         def position(item: dict) -> str:

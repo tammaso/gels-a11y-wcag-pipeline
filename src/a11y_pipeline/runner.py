@@ -1,22 +1,28 @@
-"""Esecuzione dei controlli: pagine × stati × motori."""
+"""Esecuzione dei controlli: pagine × stati × larghezze × motori e misure."""
 
 from __future__ import annotations
 
 import importlib.util
+from dataclasses import replace
 from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING, Callable, Sequence
 
 from playwright.sync_api import Page
 
 from a11y_pipeline.browser import BrowserSession, NotHtml, PageNotOpened
 from a11y_pipeline.engines import Engine
 from a11y_pipeline.models import PageResult
+from a11y_pipeline.widths import Width, WidthPlan, width_for
+
+if TYPE_CHECKING:
+    from a11y_pipeline.measures import Measure
 
 # Uno scenario riceve la pagina e una funzione check(etichetta) da chiamare
 # ogni volta che la pagina si trova in uno stato da controllare.
 Scenario = Callable[[Page, Callable[[str], None]], None]
 
 INITIAL_STATE = "iniziale"
+_SCROLL_TOP_JS = "() => window.scrollTo(0, 0)"
 
 
 def default_scenario(page: Page, check: Callable[[str], None]) -> None:
@@ -36,14 +42,105 @@ def load_scenario(path: str | Path) -> Scenario:
     return module.run
 
 
-def scan_state(page: Page, url: str, engines: list[Engine], state: str, result: PageResult) -> None:
-    """Controlla la pagina nello stato attuale con tutti i motori e aggiunge i risultati."""
-    result.states.append(state)
+def default_plan(session: BrowserSession) -> WidthPlan:
+    """Una sola larghezza, quella della finestra del browser: come prima del §4."""
+    return WidthPlan.single(width_for(session.options.viewport))
+
+
+def _first_line(exc: BaseException) -> str:
+    return (str(exc).splitlines() or [type(exc).__name__])[0][:300]
+
+
+def _resizes(engine: Engine) -> bool:
+    return getattr(engine, "resizes_page", False)
+
+
+def _run(
+    page: Page,
+    url: str,
+    engines: Sequence[Engine],
+    measures: Sequence["Measure"],
+    state: str,
+    width: Width | None,
+    result: PageResult,
+    tag: str,
+) -> None:
     for engine in engines:
-        result.findings.extend(engine.scan(page, url, state))
+        found = engine.scan(page, url, state)
+        if width is not None:
+            found = [f if f.width else replace(f, width=width.name) for f in found]
+        result.findings.extend(found)
         pop = getattr(engine, "pop_warnings", None)
         if pop:
-            result.warnings.extend(f"[{state}] {w}" for w in pop())
+            result.warnings.extend(f"[{tag}] {w}" for w in pop())
+    for measure in measures:
+        try:
+            result.measures.extend(measure.run(page, url, width, state))
+        except Exception as exc:  # una misura che fallisce non ferma le altre
+            result.measures.append(
+                measure.spec.not_measurable(page_url=url, larghezza=width.name, stato=state, motivo=_first_line(exc))
+            )
+
+
+def scan_state(
+    page: Page,
+    url: str,
+    engines: list[Engine],
+    state: str,
+    result: PageResult,
+    plan: WidthPlan | None = None,
+    measures: Sequence["Measure"] = (),
+) -> None:
+    """Controlla la pagina nello stato attuale, alla larghezza di base, e aggiunge i risultati.
+
+    I motori WCAG girano se la larghezza di base è tra quelle dei motori (i motori che cambiano
+    da soli la dimensione della finestra, come il Reflow, girano sempre). Le misure "una volta"
+    solo nel primo stato.
+    """
+    first = not result.states
+    result.states.append(state)
+    if plan is None:
+        _run(page, url, engines, (), state, None, result, state)
+        return
+    base = plan.base
+    run_engines = engines if plan.runs_engines(base) else [e for e in engines if _resizes(e)]
+    run_measures = [m for m in measures if m.spec.applies_to(base, base) and (first or not m.spec.once)]
+    _run(page, url, run_engines, run_measures, state, base, result, state)
+
+
+def check_other_widths(
+    session: BrowserSession,
+    url: str,
+    engines: list[Engine],
+    plan: WidthPlan,
+    result: PageResult,
+    measures: Sequence["Measure"] = (),
+    init_script: str | None = None,
+) -> None:
+    """Controlla lo stato iniziale alle larghezze diverse dalla base (§4).
+
+    A ogni larghezza la pagina si riapre già della dimensione giusta (gli script leggono la
+    larghezza all'avvio), si lascia stabilizzare e si torna in cima. Le larghezze a cui non c'è
+    niente da eseguire si saltano.
+    """
+    for width in plan.others():
+        run_engines = [e for e in engines if not _resizes(e)] if plan.runs_engines(width) else []
+        run_measures = [m for m in measures if m.spec.applies_to(width, plan.base)]
+        if not run_engines and not run_measures:
+            continue
+        try:
+            page = session.open(url, init_script, viewport=width.size)
+        except Exception as exc:
+            result.warnings.append(f"[{width.name}] pagina non aperta a questa larghezza: {_first_line(exc)}")
+            continue
+        try:
+            page.evaluate(_SCROLL_TOP_JS)
+            _run(page, url, run_engines, run_measures, INITIAL_STATE, width, result, f"{INITIAL_STATE}, {width.name}")
+            result.widths.append(width.name)
+        except Exception as exc:
+            result.warnings.append(f"[{width.name}] controllo non completato: {_first_line(exc)}")
+        finally:
+            page.close()
 
 
 def check_page(
@@ -51,11 +148,14 @@ def check_page(
     url: str,
     engines: list[Engine],
     scenario: Scenario = default_scenario,
+    plan: WidthPlan | None = None,
+    measures: Sequence["Measure"] = (),
 ) -> PageResult:
+    plan = plan or default_plan(session)
     result = PageResult(url=url)
     # Una pagina che non si apre o va in errore non deve fermare le altre.
     try:
-        page = session.open(url)
+        page = session.open(url, viewport=plan.base.size)
     except NotHtml as exc:  # video, audio, PDF, immagini: nessun controllo HTML
         result.non_html = True
         result.response = exc.info
@@ -67,16 +167,19 @@ def check_page(
         result.error = f"pagina non raggiungibile: {detail}"
         return result
     result.response = session.last_response
+    result.widths.append(plan.base.name)
     try:
 
         def check(state: str) -> None:
-            scan_state(page, url, engines, state, result)
+            scan_state(page, url, engines, state, result, plan, measures)
 
         scenario(page, check)
     except Exception as exc:
         result.error = f"{type(exc).__name__}: {exc}"
     finally:
         page.close()
+    if result.error is None:
+        check_other_widths(session, url, engines, plan, result, measures)
     return result
 
 
@@ -86,10 +189,12 @@ def check_pages(
     engines: list[Engine],
     scenario: Scenario = default_scenario,
     progress: Callable[[int, int, str], None] | None = None,
+    plan: WidthPlan | None = None,
+    measures: Sequence["Measure"] = (),
 ) -> list[PageResult]:
     results = []
     for index, url in enumerate(urls, start=1):
         if progress:
             progress(index, len(urls), url)
-        results.append(check_page(session, url, engines, scenario))
+        results.append(check_page(session, url, engines, scenario, plan, measures))
     return results

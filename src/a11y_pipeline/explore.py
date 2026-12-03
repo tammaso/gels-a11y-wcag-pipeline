@@ -31,13 +31,15 @@ from urllib.parse import urlsplit, urlunsplit
 
 from a11y_pipeline.browser import NotHtml
 from a11y_pipeline.models import ExplorationStep, PageResult, StepOutcome
-from a11y_pipeline.runner import INITIAL_STATE, scan_state
+from a11y_pipeline.runner import INITIAL_STATE, check_other_widths, default_plan, scan_state
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
 
     from a11y_pipeline.browser import BrowserSession
     from a11y_pipeline.engines import Engine
+    from a11y_pipeline.measures import Measure
+    from a11y_pipeline.widths import WidthPlan
 
 # Comandi che non vanno mai cliccati in automatico, riconosciuti dal nome accessibile.
 RISKY_NAMES = re.compile(
@@ -416,13 +418,19 @@ def explore_site(
     engines: list["Engine"],
     config: ExploreConfig | None = None,
     progress: Callable[[str], None] | None = None,
+    plan: "WidthPlan | None" = None,
+    measures: "list[Measure] | tuple" = (),
 ) -> tuple[list[PageResult], ExplorationSummary]:
-    """Esplora i siti a partire dagli indirizzi indicati e controlla ogni pagina e stato trovati."""
+    """Esplora i siti a partire dagli indirizzi indicati e controlla ogni pagina e stato trovati.
+
+    Gli stati si esplorano alla larghezza di base del ``plan``; alle altre larghezze ogni pagina
+    trovata si controlla nello stato iniziale (§4).
+    """
     config = config or ExploreConfig()
     _validate_selectors(session, config.exclude_selectors)
     scope = [normalize_url(p) or p for p in config.scope] or list(dict.fromkeys(default_scope(u) for u in start_urls))
     summary = ExplorationSummary(scope=scope, limits=config.limits())
-    explorer = _Explorer(session, engines, config, scope, summary, progress)
+    explorer = _Explorer(session, engines, config, scope, summary, progress, plan or default_plan(session), measures)
     for url in start_urls:
         explorer.add_link(url, start=True)
     return explorer.run(), summary
@@ -449,9 +457,13 @@ class _Explorer:
         scope: list[str],
         summary: ExplorationSummary,
         progress: Callable[[str], None] | None,
+        plan: "WidthPlan",
+        measures: "list[Measure] | tuple" = (),
     ) -> None:
         self.session = session
         self.engines = engines
+        self.plan = plan
+        self.measures = list(measures)
         self.config = config
         self.scope = scope
         self.summary = summary
@@ -547,6 +559,7 @@ class _Explorer:
             result.error = f"pagina non raggiungibile: {_first_line(exc)}"
             return result
         result.response = self.session.last_response
+        result.widths.append(self.plan.base.name)
         try:
             self.known.add(normalize_url(self.page.url) or url)  # eventuale reindirizzamento
             kept = self._scan(result, INITIAL_STATE)
@@ -591,6 +604,8 @@ class _Explorer:
                 except Exception as exc:
                     result.steps.append(ExplorationStep(label, StepOutcome.ERROR, _first_line(exc)))
                     current = None
+        # Le altre larghezze: la pagina si riapre (in una scheda a parte) nello stato iniziale.
+        check_other_widths(self.session, url, self.engines, self.plan, result, self.measures, self._init_script())
         return result
 
     def _try(
@@ -689,14 +704,18 @@ class _Explorer:
     def _open(self, url: str) -> None:
         """Apre la pagina con lo stato del browser (localStorage, sessionStorage) di partenza."""
         self._close()
-        init_script = f"{_STORAGE_RESTORE_JS}({json.dumps(self.storage)})" if self.storage else None
+        init_script = self._init_script()
         self.opened_at = time.monotonic()
-        self.page = self.session.open(url, init_script)
+        self.page = self.session.open(url, init_script, viewport=self.plan.base.size)
         try:
             snapshot = self.page.evaluate(_STORAGE_SNAPSHOT_JS)
         except Exception:  # documento non HTML, pagina che cambia indirizzo...
             return
         self.storage.setdefault(snapshot["origin"], {"local": snapshot["local"], "session": snapshot["session"]})
+
+    def _init_script(self) -> str | None:
+        """Script che ripristina lo stato del browser di partenza (vedi _STORAGE_RESTORE_JS)."""
+        return f"{_STORAGE_RESTORE_JS}({json.dumps(self.storage)})" if self.storage else None
 
     def _close(self) -> None:
         if self.page is not None:
@@ -726,10 +745,10 @@ class _Explorer:
         """
         self.summary.states_checked += 1
         if not any(getattr(e, "resizes_page", False) for e in self.engines):
-            scan_state(self.page, result.url, self.engines, state, result)
+            scan_state(self.page, result.url, self.engines, state, result, self.plan, self.measures)
             return True
         before = self._tokens()
-        scan_state(self.page, result.url, self.engines, state, result)
+        scan_state(self.page, result.url, self.engines, state, result, self.plan, self.measures)
         try:
             return self._tokens() == before
         except Exception:

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 from a11y_pipeline import __version__
@@ -13,10 +15,20 @@ from a11y_pipeline.catalog import sort_key
 from a11y_pipeline.engines import get_engine
 from a11y_pipeline.excel import ExcelInputError, is_excel, read_excel
 from a11y_pipeline.explore import ExploreConfig, explore_site, merge_summaries
+from a11y_pipeline.measures import active_measures
 from a11y_pipeline.models import PageResult
-from a11y_pipeline.report import blocking_findings, build_report, write_html, write_json
+from a11y_pipeline.output import (
+    ObjectResult,
+    default_out_dir,
+    holds_a_launch,
+    launch_info,
+    summary_rows,
+    write_outputs,
+)
+from a11y_pipeline.report import blocking_findings, build_report, render_html, write_html, write_json
 from a11y_pipeline.runner import check_page, check_pages, default_scenario, load_scenario
 from a11y_pipeline.sources import resolve_targets
+from a11y_pipeline.widths import DEFAULT_ENGINE_WIDTHS, NAMED, WidthPlan, parse_widths, width_for
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,9 +44,36 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="+",
         help="file Excel (.xlsx) con URL e categoria, URL, sitemap (.xml), file o cartella HTML, oppure elenco .txt/.csv",
     )
-    parser.add_argument("-o", "--out-dir", default="a11y-report", help="cartella dei report (default: a11y-report)")
+    parser.add_argument(
+        "-o",
+        "--out-dir",
+        default=None,
+        help=(
+            "cartella dei risultati (default: a11y-report; con un file Excel "
+            "uscite/<AAAA-MM-GG_hhmm>_<nome del file>)"
+        ),
+    )
+    parser.add_argument("--no-html", action="store_true", help="non scrivere report.html")
     parser.add_argument("--engine", action="append", default=None, help="motore da usare (default: axe)")
-    parser.add_argument("--viewport", default="1280x800", help="dimensione finestra, es. 320x640 (default: 1280x800)")
+    parser.add_argument(
+        "--viewport",
+        default="1280x800",
+        help="dimensione della finestra in cui si aprono le pagine e si esplorano gli stati (default: 1280x800)",
+    )
+    parser.add_argument(
+        "--larghezze",
+        metavar="ELENCO",
+        help=(
+            "larghezze da provare nello stesso lancio: tutte, oppure un elenco come 320,375,1280 "
+            f"(nomi: {', '.join(NAMED)}; oppure LxA). Default: con un file Excel tutte, "
+            "altrimenti solo quella di --viewport"
+        ),
+    )
+    parser.add_argument(
+        "--larghezze-axe",
+        metavar="ELENCO",
+        help="larghezze a cui eseguire axe (default con più larghezze: 1280,320; altrimenti quella di --viewport)",
+    )
     parser.add_argument(
         "--reflow",
         action="store_true",
@@ -136,6 +175,53 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def width_plan(args: argparse.Namespace, multi: bool) -> WidthPlan:
+    """Larghezze del lancio (§4). ``multi``: più larghezze per default (ingresso da Excel)."""
+    base = width_for(parse_viewport(args.viewport))
+    if args.larghezze:
+        widths = parse_widths(args.larghezze)
+    elif multi:
+        widths = parse_widths("tutte")
+    else:
+        return WidthPlan.single(base) if not args.larghezze_axe else WidthPlan(
+            base, [base], {w.name for w in parse_widths(args.larghezze_axe)}
+        )
+    if args.larghezze_axe:
+        engine_widths = {w.name for w in parse_widths(args.larghezze_axe)}
+    else:
+        requested = {w.name for w in widths} | {base.name}
+        engine_widths = {name for name in DEFAULT_ENGINE_WIDTHS if name in requested} or {base.name}
+    return WidthPlan(base, widths, engine_widths)
+
+
+def launch_options(args: argparse.Namespace) -> dict:
+    """Opzioni del lancio riportate in lancio.json (senza percorsi di file con credenziali)."""
+    options = {
+        "esplora": args.esplora,
+        "scenario": args.scenario,
+        "viewport": args.viewport,
+        "motori": list(dict.fromkeys(args.engine or ["axe"])),
+        "reflow": args.reflow,
+        "regole_attivate": args.enable_rule,
+        "regole_disattivate": args.disable_rule,
+        "click": args.click,
+        "settle_ms": args.settle_ms,
+        "browser": args.browser_channel or "chromium",
+        "sessione_salvata": bool(args.storage_state),
+        "fail_on": args.fail_on,
+    }
+    if args.esplora:
+        options.update(
+            ambito=args.ambito,
+            max_pagine=args.max_pagine,
+            max_stati=args.max_stati,
+            max_azioni=args.max_azioni,
+            profondita=args.profondita,
+            non_cliccare=args.non_cliccare,
+        )
+    return options
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -144,9 +230,14 @@ def main(argv: list[str] | None = None) -> int:
     for option in ("max_pagine", "max_stati", "max_azioni", "profondita"):
         if getattr(args, option) < 1:
             parser.error(f"--{option.replace('_', '-')} deve essere almeno 1")
+    excel_input = any(is_excel(t) for t in args.targets)
+    try:
+        plan = width_plan(args, multi=excel_input)
+    except ValueError as exc:
+        parser.error(f"--viewport, --larghezze o --larghezze-axe: {exc}")
 
     excel = None
-    if any(is_excel(t) for t in args.targets):
+    if excel_input:
         if len(args.targets) > 1:
             print("Un file Excel va indicato da solo, senza altri indirizzi o file.", file=sys.stderr)
             return 2
@@ -173,6 +264,22 @@ def main(argv: list[str] | None = None) -> int:
             print("Nessuna pagina da controllare.", file=sys.stderr)
             return 2
 
+    measures = active_measures()
+    started = datetime.now().astimezone()
+
+    if args.out_dir:
+        out_dir = Path(args.out_dir)
+        if excel is not None and holds_a_launch(out_dir):
+            print(
+                f"La cartella {out_dir} contiene già i risultati di un lancio: indicane un'altra con -o.",
+                file=sys.stderr,
+            )
+            return 2
+    elif excel is not None:
+        out_dir = default_out_dir(excel.path, started)
+    else:
+        out_dir = Path("a11y-report")
+
     engine_names = list(dict.fromkeys(args.engine or ["axe"]))
     if args.reflow and "reflow" not in engine_names:
         engine_names.append("reflow")
@@ -184,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     ]
     scenario = load_scenario(args.scenario) if args.scenario else default_scenario
     options = BrowserOptions(
-        viewport=parse_viewport(args.viewport),
+        viewport=plan.base.size,
         channel=args.browser_channel,
         headless=not args.headed,
         storage_state=args.storage_state,
@@ -198,9 +305,18 @@ def main(argv: list[str] | None = None) -> int:
     def log(message: str) -> None:
         print(message, file=sys.stderr)
 
+    if len(plan.all()) > 1:
+        log(
+            "Larghezze: "
+            + ", ".join(
+                f"{w.name}{' (base)' if w == plan.base else ''}{' con axe' if plan.runs_engines(w) else ''}"
+                for w in plan.all()
+            )
+        )
+
     summary = None
     results: list[PageResult] = []
-    analysed: dict[str, PageResult] = {}  # con un file Excel: URL -> risultato della pagina iniziale
+    objects: list[ObjectResult] = []  # con un file Excel: un oggetto per URL
     config = ExploreConfig(
         scope=args.ambito,
         max_pages=args.max_pagine,
@@ -215,31 +331,34 @@ def main(argv: list[str] | None = None) -> int:
             summaries = []
             for index, target in enumerate(targets, start=1):
                 log(f"[oggetto {index}/{len(targets)}] {', '.join(target.input_ids)} · {target.url}")
+                begun = time.monotonic()
+                object_summary = None
                 if args.esplora:
                     try:
-                        found, object_summary = explore_site(session, [target.url], engines, config, log)
+                        found, object_summary = explore_site(
+                            session, [target.url], engines, config, log, plan, measures
+                        )
                     except ValueError as exc:
                         print(exc, file=sys.stderr)
                         return 2
                     summaries.append(object_summary)
                 else:
-                    found = [check_page(session, target.url, engines, scenario)]
+                    found = [check_page(session, target.url, engines, scenario, plan, measures)]
                 for result in found:
                     result.input_ids = list(target.input_ids)
                     result.categoria = target.categoria
-                if found:
-                    analysed[target.url] = found[0]
+                objects.append(ObjectResult(target, found, object_summary, time.monotonic() - begun))
                 results.extend(found)
             if args.esplora:
                 summary = merge_summaries(summaries, config)
         elif args.esplora:
             try:
-                results, summary = explore_site(session, urls, engines, config, log)
+                results, summary = explore_site(session, urls, engines, config, log, plan, measures)
             except ValueError as exc:
                 print(exc, file=sys.stderr)
                 return 2
         else:
-            results = check_pages(session, urls, engines, scenario, progress)
+            results = check_pages(session, urls, engines, scenario, progress, plan, measures)
 
     engines_info = []
     for e in engines:
@@ -247,22 +366,51 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(e, "covered_criteria"):
             info["criteria"] = sorted(e.covered_criteria(), key=sort_key)
         engines_info.append(info)
+    measures_at = {
+        w.name: [m.spec.id for m in measures if m.spec.applies_to(w, plan.base)] for w in plan.all()
+    }
+    widths_info = plan.to_list(measures_at)
+    analysed = {o.target.url: o.results[0] for o in objects if o.results}
     ingresso = excel.to_dict(analysed) if excel is not None else None
-    report = build_report(results, engines_info, summary.to_dict() if summary else None, ingresso)
-    out_dir = Path(args.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    write_json(report, out_dir / "report.json")
-    write_html(report, out_dir / "report.html")
+    report = build_report(
+        results,
+        engines_info,
+        summary.to_dict() if summary else None,
+        ingresso,
+        widths_info if len(widths_info) > 1 else None,
+    )
+
+    rows: list[dict] = []
+    if excel is not None:
+        rows = summary_rows(excel, objects)
+        launch = launch_info(
+            started=started,
+            finished=datetime.now().astimezone(),
+            excel=excel,
+            rows=rows,
+            objects=objects,
+            engines=engines_info,
+            widths=widths_info,
+            measures=[m.spec.id for m in measures],
+            options=launch_options(args),
+            html=not args.no_html,
+        )
+        write_outputs(out_dir, excel, objects, launch, rows, None if args.no_html else render_html(report))
+    else:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        write_json(report, out_dir / "report.json")
+        if not args.no_html:
+            write_html(report, out_dir / "report.html")
 
     blocking = blocking_findings([f for r in results for f in r.findings], args.fail_on)
     page_errors = [r for r in results if r.error]
     non_html = [r for r in results if r.non_html]
     criteria_with_errors = sorted({f.sc for f in blocking})
-    if ingresso is not None:
-        outcomes = Counter(row["esito_ingresso"] for row in ingresso["righe"])
-        repeated = sum(1 for row in ingresso["righe"] if row["uguale_a"])
+    if excel is not None:
+        outcomes = Counter(row["esito_ingresso"] for row in rows)
+        repeated = sum(1 for row in rows if row["uguale_a"])
         print(
-            f"\nRighe del file Excel: {len(ingresso['righe'])} · "
+            f"\nRighe del file Excel: {len(rows)} · "
             + " · ".join(f"{name}: {count}" for name, count in outcomes.most_common())
             + f" · URL ripetuti: {repeated}"
         )
@@ -276,7 +424,12 @@ def main(argv: list[str] | None = None) -> int:
             f"Esplorazione: stati controllati {summary.states_checked} · comandi provati {summary.actions_tried} · "
             f"pagine non controllate {len(summary.pages_not_checked)} · limiti raggiunti: {limits}"
         )
-    print(f"Report: {out_dir / 'report.html'} e {out_dir / 'report.json'}")
+    if excel is not None:
+        files = "lancio.json, riepilogo.csv, misure.csv, oggetti/" + ("" if args.no_html else ", report.html")
+        print(f"Risultati: {out_dir} ({files})")
+    else:
+        files = [out_dir / "report.json"] + ([] if args.no_html else [out_dir / "report.html"])
+        print("Report: " + " e ".join(str(f) for f in files))
     if page_errors:
         return 2
     return 1 if blocking else 0
