@@ -172,8 +172,8 @@ def test_criteria_covered_by_the_measures():
 def test_catalog_file(tmp_path):
     specs = load_specs()
     assert list(specs) == [
-        "R1", "R2", "R3", "R4a", "R4b", "R5", "R6a", "R6b", "R6c", "R8", "R9", "R10",
-        "U1", "U2", "U3", "U4", "U6", "U7", "U8", "U9", "U10",
+        "R1", "R2", "R3", "R4a", "R4b", "R5", "R6a", "R6b", "R6c", "R7a", "R7b", "R8", "R9", "R10",
+        "U1", "U2", "U3", "U4", "U5", "U6", "U7", "U8", "U9", "U10",
         "T1", "T2", "T3", "T4", "T5", "T6",
     ]
     assert specs["R1"].errore_wcag_a == ("320",) and specs["R1"].wcag == "1.4.10"
@@ -187,11 +187,13 @@ def test_catalog_file(tmp_path):
         "TextMeasures": ["R4a", "R4b"],
         "ControlSize": ["R5"],
         "ImageMeasures": ["R6a", "R6b", "R6c"],
+        "PointerMeasures": ["R7a", "R7b"],
         "FixedCoverage": ["R8"],
         "MainBlock": ["R9", "T2"],
         "MetaViewport": ["R10"],
         "PageEvents": ["U1", "U2"],
         "LoadMeasures": ["U3", "U6", "U7"],
+        "EscapeCloses": ["U5"],
         "PageContent": ["U4", "U8", "U9", "U10"],
         "TechMeasures": ["T1", "T3", "T4", "T5", "T6"],
     }

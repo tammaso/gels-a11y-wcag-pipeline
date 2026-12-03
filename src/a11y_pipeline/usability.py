@@ -25,6 +25,10 @@ Dal contenuto della pagina (alla larghezza di base, in ogni stato):
 - U8 ``plugin``: ``object``, ``embed``, ``applet`` e file ``.swf``;
 - U9 ``finestre_esterne``: collegamenti con ``target=_blank`` e chiamate a ``window.open``;
 - U10 ``giustificato_senza_sillabazione``: blocchi di testo giustificati senza sillabazione.
+
+Negli stati dell'esplorazione automatica:
+
+- U5 ``chiusura_con_esc``: la finestra aperta da un comando si chiude con Esc?
 """
 
 from __future__ import annotations
@@ -489,3 +493,113 @@ class PageContent:
                 counted = True
                 calls += found
         return calls if counted else None
+
+
+# --- U5: chiusura con Esc --------------------------------------------------------------
+
+WINDOW_SHARE = 0.3  # un elemento fisso nuovo che copre più di così è una finestra
+ESC_WAIT_MS = 1_000  # tempo concesso alla finestra per chiudersi (animazioni)
+_ESC_MARK = "data-a11y-esc"
+
+_WINDOWS_JS = script(r"""
+  // Finestre: role=dialog o alertdialog, <dialog open>, aria-modal=true; elementi fissi che
+  // coprono più di cfg.share della finestra. Si segnano con un attributo per ritrovarle dopo Esc.
+  for (const el of document.querySelectorAll(`[${cfg.mark}]`)) el.removeAttribute(cfg.mark);
+  const dialogs = Array.from(document.querySelectorAll(
+    'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]')).filter(visible);
+  const outer = (list) => list.filter((el) => !list.some((o) => o !== el && o.contains(el)));
+  const fixed = outer(allElements().filter((el) => {
+    if (getComputedStyle(el).position !== "fixed" || !visible(el)) return false;
+    const r = el.getBoundingClientRect();
+    const w = Math.max(0, Math.min(vw, r.right) - Math.max(0, r.left));
+    const h = Math.max(0, Math.min(vh, r.bottom) - Math.max(0, r.top));
+    return w * h / (vw * vh) > cfg.share;
+  }));
+  const items = [];
+  // Tutte, anche una dentro l'altra: la finestra aperta dal comando può stare dentro una già
+  // aperta all'inizio (la scheda di un atlante e, dentro, il visore dell'immagine).
+  for (const el of dialogs) {
+    const kind = el.localName === "dialog" ? "dialog" : el.getAttribute("role") === "alertdialog" ? "alertdialog"
+      : el.getAttribute("role") === "dialog" ? "role_dialog" : "aria_modal";
+    items.push({el, kind});
+  }
+  for (const el of fixed) {
+    if (!items.some((i) => i.el === el)) items.push({el, kind: "elemento_fisso"});
+  }
+  return items.map((item, index) => {
+    item.el.setAttribute(cfg.mark, String(index));
+    return {index, kind: item.kind, selector: cssPath(item.el)};
+  });
+""")
+
+_CLOSED_JS = script(r"""
+  // Per ogni finestra segnata: true se è chiusa (tolta dalla pagina o non più visibile).
+  return cfg.indexes.map((i) => {
+    const el = document.querySelector(`[${cfg.mark}="${i}"]`);
+    return !el || !visible(el);
+  });
+""")
+
+_UNMARK_JS = f"""() => {{ for (const el of document.querySelectorAll("[{_ESC_MARK}]")) el.removeAttribute("{_ESC_MARK}"); }}"""
+
+
+@register("U5")
+class EscapeCloses:
+    """U5: negli stati dell'esplorazione che mostrano una finestra, Esc la chiude?
+
+    Gira solo durante l'esplorazione automatica (``exploration_only``), che dopo il controllo
+    riapre la pagina e ripete i clic se Esc ha cambiato lo stato (``changes_page``); con uno
+    scenario scritto a mano chiudere la finestra lo interromperebbe. Nello stato iniziale si
+    annotano le finestre e gli elementi fissi grandi già presenti: non li ha aperti un comando.
+    Se lo stato non mostra finestre, la misura non dà risultati.
+    """
+
+    exploration_only = True
+    changes_page = True
+
+    def __init__(self, specs: list[MeasureSpec]) -> None:
+        self.specs = specs
+        self._initial: dict[tuple[str, str], set[str]] = {}  # (indirizzo, larghezza) -> elementi fissi grandi
+
+    def run(self, page: "Page", page_url: str, width: "Width", state: str, specs: list[MeasureSpec]) -> list:
+        from a11y_pipeline.runner import INITIAL_STATE
+
+        windows = page.main_frame.evaluate(_WINDOWS_JS, {"share": WINDOW_SHARE, "mark": _ESC_MARK})
+        key = (page_url, width.name)
+        if state == INITIAL_STATE:
+            self._initial[key] = {w["selector"] for w in windows}
+            page.main_frame.evaluate(_UNMARK_JS)
+            return []
+        # Le finestre già aperte nello stato iniziale non le ha aperte il comando.
+        known = self._initial.get(key, set())
+        windows = [w for w in windows if w["selector"] not in known]
+        if not windows:
+            page.main_frame.evaluate(_UNMARK_JS)
+            return []
+        indexes = [w["index"] for w in windows]
+        page.keyboard.press("Escape")
+        closed = [False] * len(windows)
+        waited = 0
+        while True:
+            closed = page.main_frame.evaluate(_CLOSED_JS, {"indexes": indexes, "mark": _ESC_MARK})
+            if any(closed) or waited >= ESC_WAIT_MS:
+                break
+            page.wait_for_timeout(100)
+            waited += 100
+        try:
+            page.main_frame.evaluate(_UNMARK_JS)
+        except Exception:
+            pass
+        closes = any(closed)
+        common = {"page_url": page_url, "larghezza": width.name, "stato": state}
+        return [
+            spec.result(
+                **common,
+                valore=0 if closes else 1,  # 1 = la finestra resta aperta
+                elementi=[] if closes else [w["selector"] for w in windows],
+                dettaglio={"finestre": [
+                    {"selettore": w["selector"], "tipo": w["kind"], "chiusa": c} for w, c in zip(windows, closed)
+                ]},
+            )
+            for spec in specs
+        ]

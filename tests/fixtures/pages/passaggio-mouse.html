@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Passaggio del mouse e trascinamenti</title>
+<style>
+  /* R7a: il sottomenu compare solo al passaggio del mouse; il fumetto anche con il focus. */
+  .menu .sotto { display: none; }
+  .menu:hover .sotto { display: block; }
+  .nota .fumetto { opacity: 0; }
+  .nota:hover .fumetto, .nota:focus-within .fumetto { opacity: 1; }
+  /* Non contano: il pulsante cambia sé stesso; la regola non riguarda elementi di questa pagina. */
+  .pulsante:hover { opacity: 0.8; }
+  .assente:hover .sotto { display: block; }
+  div { margin: 8px 0; padding: 8px; border: 1px solid #999; }
+</style>
+</head>
+<body>
+<nav class="menu" id="menu">Menu <ul class="sotto"><li>Voce</li></ul></nav>
+<p class="nota" id="nota"><a href="#nota">Parola</a> <span class="fumetto">Spiegazione</span></p>
+<div id="anteprima">Passa qui per l'anteprima</div>
+<button id="info" class="pulsante" type="button">Info</button>
+<!-- R7b: si trascinano. Il cursore del volume è un campo di modulo: non conta. -->
+<div id="carta" draggable="true">Trascinami</div>
+<div id="cursore">Cursore</div>
+<div id="tocco">Tocca e scorri</div>
+<input id="volume" type="range" aria-label="Volume">
+<script>
+  const mostra = () => {};
+  document.getElementById("anteprima").addEventListener("mouseenter", mostra);
+  const info = document.getElementById("info");
+  info.addEventListener("mouseover", mostra);
+  info.addEventListener("focus", mostra);
+  document.getElementById("cursore").addEventListener("mousedown", () => {});
+  document.addEventListener("mousemove", () => {});
+  document.getElementById("tocco").addEventListener("touchstart", () => {}, {passive: true});
+  document.getElementById("volume").addEventListener("pointerdown", () => {});
+</script>
+</body>
+</html>

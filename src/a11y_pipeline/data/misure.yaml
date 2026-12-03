@@ -156,6 +156,40 @@ misure:
     unita: numero
     soglia: "== 0"
 
+  - id: R7a
+    nome: contenuti_al_passaggio_mouse
+    categoria: responsivita
+    descrizione: >
+      Contenuti che compaiono passando con il mouse: con il touch e sulla LIM il passaggio del
+      mouse non c'è, e con la tastiera possono non comparire (WCAG 1.4.13).
+    metodo: >
+      Regole CSS dei fogli leggibili con :hover seguito da un discendente o da un fratello
+      (combinatore) che cambiano display, visibility, opacity, max-height o transform, se
+      l'elemento e il contenuto esistono nella pagina; elementi visibili con ascoltatori
+      mouseover o mouseenter (CDP DOMDebugger.getEventListeners). Valore = regole ed elementi
+      che non si attivano anche con il focus (stessa regola con :focus, :focus-within o
+      :focus-visible; ascoltatore focus o focusin su un elemento che riceve il focus); in
+      "dettaglio" tutti. In ogni stato solo quelli nuovi.
+    larghezze: ["1280"]
+    unita: numero
+    soglia: "0 ok; altrimenti da verificare"
+    wcag: "1.4.13"
+
+  - id: R7b
+    nome: trascinamenti
+    categoria: responsivita
+    descrizione: >
+      Elementi che si usano trascinando: servono un'alternativa con un solo tocco o clic (WCAG
+      2.5.7).
+    metodo: >
+      Elementi visibili, esclusi i campi dei moduli, con draggable=true o con ascoltatori
+      dragstart, touchstart, oppure pointerdown o mousedown insieme a mousemove o pointermove
+      (sull'elemento o su tutto il documento). In ogni stato solo quelli nuovi.
+    larghezze: ["1280"]
+    unita: numero
+    soglia: "0 ok; altrimenti da verificare"
+    wcag: "2.5.7"
+
   - id: R8
     nome: copertura_elementi_fissi
     categoria: responsivita
@@ -253,6 +287,21 @@ misure:
     larghezze: base
     unita: numero
     soglia: "indicazione"
+
+  - id: U5
+    nome: chiusura_con_esc
+    categoria: usabilita
+    descrizione: >
+      Le finestre aperte da un comando si chiudono con il tasto Esc?
+    metodo: >
+      Solo negli stati aperti dall'esplorazione automatica (--esplora) che mostrano una
+      finestra: role=dialog o alertdialog, <dialog open>, aria-modal=true, o un elemento fisso
+      nuovo (non presente nello stato iniziale) che copre più del 30 % della finestra. Si preme
+      Esc e si attende fino a 1 s: valore 0 se una delle finestre si chiude (tolta o non più
+      visibile), 1 se resta aperta. Dopo il controllo l'esplorazione riapre lo stato.
+    larghezze: base
+    unita: numero
+    soglia: "== 0"
 
   - id: U6
     nome: peso_pagina

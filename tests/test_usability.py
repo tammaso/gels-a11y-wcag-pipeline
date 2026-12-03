@@ -1,4 +1,4 @@
-"""Misure di usabilità U1-U4 e U6-U10, docs/catena.md §6."""
+"""Misure di usabilità U1-U10, docs/catena.md §6."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import pytest
 
 from a11y_pipeline.measures import NON_MISURABILE, OK, OLTRE_SOGLIA, active_measures
 from a11y_pipeline.runner import check_page
-from a11y_pipeline.usability import LoadMeasures, PageContent, PageEvents
+from a11y_pipeline.usability import EscapeCloses, LoadMeasures, PageContent, PageEvents
 from a11y_pipeline.widths import WidthPlan, parse_width, parse_widths
 
 from .conftest import PAGES, page_uri, serve_directory
@@ -199,3 +199,54 @@ def test_modern_page_content(browser_session):
     assert {m.id: (m.valore, m.esito) for m in result.measures} == {
         "U4": (0, OK), "U8": (0, OK), "U9": (0, OK), "U10": (0, OK),
     }
+
+
+# --- U5 (punto 6 del §9) -------------------------------------------------------------------
+
+
+@pytest.mark.browser
+def test_escape_closes_windows_opened_by_exploration(browser_session):
+    from a11y_pipeline.explore import ExploreConfig, explore_site
+    from a11y_pipeline.models import StepOutcome
+
+    results, _ = explore_site(browser_session, [page_uri("finestre.html")], [], ExploreConfig(),
+                              measures=[of_type(EscapeCloses)])
+    [result] = results
+    u5 = {m.stato: m for m in result.measures if m.id == "U5"}
+    # Nessun risultato nello stato iniziale: la barra laterale fissa c'era già.
+    assert set(u5) == {"Guida", "Avviso", "Informazioni"}
+    assert (u5["Guida"].valore, u5["Guida"].esito) == (0, OK)
+    assert u5["Guida"].dettaglio["finestre"] == [{"selettore": "#guida", "tipo": "role_dialog", "chiusa": True}]
+    assert (u5["Informazioni"].valore, u5["Informazioni"].esito) == (0, OK)  # <dialog> con showModal()
+    assert (u5["Avviso"].valore, u5["Avviso"].esito, u5["Avviso"].elementi) == (1, OLTRE_SOGLIA, ["#avviso"])
+    assert u5["Avviso"].dettaglio["finestre"][0]["tipo"] == "elemento_fisso"
+    # Esc ha chiuso le finestre, ma l'esplorazione ha riaperto la pagina e provato ogni comando.
+    assert [s.outcome for s in result.steps] == [StepOutcome.CHECKED] * 3
+
+
+@pytest.mark.browser
+def test_escape_closes_the_window_opened_inside_an_open_one(browser_session):
+    from a11y_pipeline.explore import ExploreConfig, explore_site
+
+    results, _ = explore_site(browser_session, [page_uri("finestre-annidate.html")], [], ExploreConfig(),
+                              measures=[of_type(EscapeCloses)])
+    [u5] = [m for m in results[0].measures if m.id == "U5"]
+    # La scheda era aperta già all'inizio: conta solo il visore, che Esc chiude.
+    assert (u5.stato, u5.valore, u5.esito) == ("Ingrandisci", 0, OK)
+    assert u5.dettaglio["finestre"] == [
+        {"selettore": "#visore", "tipo": "role_dialog", "chiusa": True},
+    ]
+
+
+@pytest.mark.browser
+def test_escape_check_only_during_exploration(browser_session):
+    # Con uno scenario scritto a mano Esc chiuderebbe la finestra e lo interromperebbe.
+    def open_window(page, check):
+        check("iniziale")
+        page.click("#apri-avviso")
+        check("avviso")
+        assert page.is_visible("#avviso")
+
+    result = check_page(browser_session, page_uri("finestre.html"), [], open_window,
+                        measures=[of_type(EscapeCloses)])
+    assert result.error is None and result.measures == []

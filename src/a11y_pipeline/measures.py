@@ -238,8 +238,13 @@ class Measure(Protocol):
     se una misura è anche un controllo del catalogo WCAG a quella larghezza (``errore_wcag_a``),
     gli errori WCAG (``Finding``).
 
-    Facoltativo: ``attach(page)``, chiamato su ogni pagina nuova prima del caricamento, per
-    ascoltare gli eventi (risposte, errori di script) fin dall'inizio.
+    Facoltativi:
+
+    - ``attach(page)``, chiamato su ogni pagina nuova prima del caricamento, per ascoltare gli
+      eventi (risposte, errori di script) fin dall'inizio;
+    - ``exploration_only = True``: la misura gira solo negli stati dell'esplorazione automatica;
+    - ``changes_page = True``: la misura agisce sulla pagina (U5 preme Esc), quindi gira dopo
+      le altre e l'esplorazione controlla se lo stato è cambiato.
     """
 
     specs: list[MeasureSpec]
@@ -268,7 +273,12 @@ def covered_criteria(measures: list[Measure], widths: list["Width"], base: "Widt
 # una volta sola con l'elenco delle loro MeasureSpec. Le classi si registrano nei moduli
 # elencati in _IMPLEMENTATION_MODULES.
 IMPLEMENTATIONS: dict[str, type] = {}
-_IMPLEMENTATION_MODULES = ("a11y_pipeline.responsive", "a11y_pipeline.usability", "a11y_pipeline.technology")
+_IMPLEMENTATION_MODULES = (
+    "a11y_pipeline.responsive",
+    "a11y_pipeline.pointer",
+    "a11y_pipeline.usability",
+    "a11y_pipeline.technology",
+)
 
 
 def register(*ids: str):

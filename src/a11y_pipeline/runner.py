@@ -104,12 +104,17 @@ def scan_state(
     result: PageResult,
     plan: WidthPlan | None = None,
     measures: Sequence["Measure"] = (),
+    exploring: bool = False,
 ) -> None:
     """Controlla la pagina nello stato attuale, alla larghezza di base, e aggiunge i risultati.
 
     I motori WCAG girano se la larghezza di base è tra quelle dei motori (i motori che cambiano
     da soli la dimensione della finestra girano sempre). Le misure "una volta" solo nel primo
     stato, insieme all'impronta del modello (§7).
+
+    Le misure con ``exploration_only`` girano solo se ``exploring`` (stati dell'esplorazione
+    automatica, che sa tornare allo stato giusto); quelle con ``changes_page`` (per esempio U5,
+    che preme Esc) girano per ultime.
     """
     first = not result.states
     result.states.append(state)
@@ -123,7 +128,12 @@ def scan_state(
         return
     base = plan.base
     run_engines = engines if plan.runs_engines(base) else [e for e in engines if _resizes(e)]
-    planned = [(m, specs) for m in measures if (specs := runs_at(m, base, base, first))]
+    planned = [
+        (m, specs)
+        for m in measures
+        if (exploring or not getattr(m, "exploration_only", False)) and (specs := runs_at(m, base, base, first))
+    ]
+    planned.sort(key=lambda item: bool(getattr(item[0], "changes_page", False)))  # ordinamento stabile
     _run(page, url, run_engines, planned, state, base, result, state)
 
 

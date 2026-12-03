@@ -740,15 +740,19 @@ class _Explorer:
         """Controlla lo stato attuale. Restituisce False se dopo il controllo la pagina è cambiata.
 
         Succede con i motori che cambiano la dimensione della finestra (``resizes_page``): un menu
-        che si chiude quando la finestra si stringe, per esempio. Il comando successivo allora
-        riapre la pagina e ripete i clic invece di partire da uno stato sbagliato.
+        che si chiude quando la finestra si stringe, per esempio. E con le misure che agiscono
+        sulla pagina (``changes_page``): U5 preme Esc per chiudere la finestra aperta. Il comando
+        successivo allora riapre la pagina e ripete i clic invece di partire da uno stato sbagliato.
         """
         self.summary.states_checked += 1
-        if not any(getattr(e, "resizes_page", False) for e in self.engines):
-            scan_state(self.page, result.url, self.engines, state, result, self.plan, self.measures)
+        changes = any(getattr(e, "resizes_page", False) for e in self.engines) or any(
+            getattr(m, "changes_page", False) for m in self.measures
+        )
+        if not changes:
+            scan_state(self.page, result.url, self.engines, state, result, self.plan, self.measures, exploring=True)
             return True
         before = self._tokens()
-        scan_state(self.page, result.url, self.engines, state, result, self.plan, self.measures)
+        scan_state(self.page, result.url, self.engines, state, result, self.plan, self.measures, exploring=True)
         try:
             return self._tokens() == before
         except Exception:

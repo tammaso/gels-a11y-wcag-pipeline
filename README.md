@@ -264,6 +264,8 @@ esito `ok`, `oltre_soglia`, `da_verificare`, `indizio` (solo tecnologia) o `non_
 | R6a | `immagini_ingrandite`: immagini ingrandite più di 1,3 volte o con il lato maggiore sotto 450 px | 375, 1280, 1920 | `ok` se nessuna |
 | R6b | `immagini_deformate`: deformazione delle proporzioni, in % | ogni larghezza | `ok` fino al 5 % |
 | R6c | `media_non_adattivi`: video, iframe, object, embed, canvas più larghi della finestra | 320, 375 | `ok` se nessuno |
+| R7a | `contenuti_al_passaggio_mouse`: regole CSS `:hover` che fanno comparire un altro elemento ed elementi con ascoltatori `mouseover`/`mouseenter`, se non si attivano anche con il focus (collegato a 1.4.13) | 1280 | `ok` se nessuno, altrimenti `da_verificare` |
+| R7b | `trascinamenti`: `draggable=true`, ascoltatori `dragstart`, `touchstart`, `pointerdown`/`mousedown` con `mousemove` (collegato a 2.5.7) | 1280 | `ok` se nessuno, altrimenti `da_verificare` |
 | R8 | `copertura_elementi_fissi`: quota della finestra coperta da elementi fissi e sticky | 812h, 375 | `ok` fino al 30 % |
 | R9 | `larghezza_contenuto_schermi_grandi`: larghezza del blocco principale / finestra | 1920 | indicazione (sempre `ok`) |
 | R10 | `meta_viewport`: assente, larghezza fissa, zoom bloccato (collegato a 1.4.4) | una volta, alla base | `ok` con `width=device-width` e zoom libero |
@@ -271,6 +273,7 @@ esito `ok`, `oltre_soglia`, `da_verificare`, `indizio` (solo tecnologia) o `non_
 | U2 | `errori_script`: eccezioni JavaScript e messaggi di errore della console | alla base, in ogni stato | `ok` se nessuno (solo un'indicazione) |
 | U3 | `avvio_automatico`: audio o video che suonano da soli 3 s dopo il caricamento (collegato a 1.4.2) | una volta, alla base | `ok` se nessuno |
 | U4 | `comandi_solo_icona`: comandi senza testo visibile, anche con un nome accessibile | alla base, in ogni stato | indicazione (sempre `ok`) |
+| U5 | `chiusura_con_esc`: la finestra aperta da un comando (dialog, `aria-modal`, nuovo elemento fisso oltre il 30 % della finestra) si chiude con Esc? | solo negli stati di `--esplora`, alla base | `ok` se si chiude |
 | U6 | `peso_pagina`: byte scaricati, con la ripartizione per tipo | una volta, alla base | soglia da decidere (sempre `ok`) |
 | U7 | `tempo_caricamento`: Largest Contentful Paint, in ms | una volta, alla base | `ok` fino a 2500 ms |
 | U8 | `plugin`: object, embed, applet, file .swf | alla base, in ogni stato | `ok` se nessuno |
@@ -296,6 +299,11 @@ misure finiscono in `misure.csv` e nel dettaglio degli oggetti; fuori dalla cate
 - **Avvio automatico.** Il browser si apre con `--autoplay-policy=no-user-gesture-required`:
   audio e video possono partire da soli con l'audio attivo, come per chi ha già visitato il
   sito; senza, Chrome li bloccherebbe e U3 non li vedrebbe mai.
+- **Esc.** U5 preme Esc, quindi cambia lo stato della pagina: gira solo con l'esplorazione
+  automatica, per ultima, e l'esplorazione riapre la pagina e ripete i clic prima del comando
+  successivo. Con uno scenario scritto a mano (`--scenario`) non gira.
+- **Ascoltatori.** R7a e R7b leggono gli ascoltatori di eventi con il protocollo CDP di Chrome;
+  R7, U1 e U2 riportano in ogni stato solo gli elementi nuovi.
 - **Immagini.** Le misure sulle immagini attendono che siano caricate (al massimo 5 s, più un
   margine di 200 ms); quelle con `loading=lazy` fuori dallo schermo non si aspettano.
 
@@ -433,7 +441,8 @@ src/a11y_pipeline/
   data/misure.yaml  definizioni e soglie delle misure
   pagejs.py         funzioni JavaScript comuni alle misure (visibilità, selettori, blocchi di testo)
   responsive.py     misure R1-R6, R8-R10 (e criterio 1.4.10 a 320 px) e T2
-  usability.py      misure U1-U4, U6-U10: eventi, rete e contenuto della pagina
+  pointer.py        misure R7a e R7b (passaggio del mouse e trascinamenti, ascoltatori via CDP)
+  usability.py      misure U1-U10: eventi, rete, contenuto della pagina, Esc nelle finestre
   technology.py     misure T1, T3-T6 (segni di età: solo indizi)
   fingerprint.py    impronta del modello (risorse, librerie, generatore, struttura)
   series.py         confronto con il registro delle serie (--serie)
@@ -467,7 +476,9 @@ si inietta nella pagina; poi va registrato in `get_engine()`.
 2. Il modo di misurare è una classe registrata con `@register("ID")` (vedi `responsive.py`,
    `usability.py` e `technology.py`), con `run(page, page_url, width, state, specs)` che restituisce i risultati
    (`spec.result(...)`). Una classe può eseguire più misure che guardano gli stessi elementi.
-   Se deve ascoltare gli eventi fin dal caricamento, ha anche `attach(page)`.
+   Se deve ascoltare gli eventi fin dal caricamento, ha anche `attach(page)`. Una misura che
+   agisce sulla pagina (come U5) dichiara `changes_page = True` e, se va eseguita solo
+   nell'esplorazione automatica, `exploration_only = True`.
 3. Una pagina di prova in `tests/fixtures/pages/` con almeno un caso che la fa scattare e uno
    che non la fa scattare (`docs/catena.md`, §8).
 
@@ -507,6 +518,13 @@ si inietta nella pagina; poi va registrato in `get_engine()`.
   trovato può essere solo una parte del contenuto.
 - U6 conta le richieste finite entro il momento della misura: audio e video in streaming
   restano "in corso" e non contano. U7 dipende dalla rete del PC che lancia.
+- R7a e R7b non vedono gli ascoltatori che un framework attacca alla radice del documento e
+  smista da sé (React, eventi delegati di jQuery): sono elencati nel dettaglio come
+  "ascoltatori sulla radice". Le regole CSS dei fogli di altri domini non si possono leggere
+  (contate in `fogli_non_leggibili`). R7b con `mousedown` più un `mousemove` sul documento può
+  segnalare anche comandi che non si trascinano: per questo l'esito è `da_verificare`.
+- U5 prova solo le finestre che l'esplorazione apre cliccando, con Esc premuto dove si trova il
+  focus dopo il clic.
 - T4 scarica le GIF per contarne i fotogrammi (con i cookie della sessione): quelle che non si
   possono scaricare contano come possibili GIF animate.
 
