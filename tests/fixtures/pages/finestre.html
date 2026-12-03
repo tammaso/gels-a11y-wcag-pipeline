@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finestre</title>
+<style>
+  /* U5. La barra laterale fissa (40 % della finestra) c'è fin dall'inizio: non è una finestra. */
+  body { margin: 0 0 0 40%; font: 16px sans-serif; }
+  #barra { position: fixed; top: 0; left: 0; width: 40%; height: 100%; background: #eee; }
+  #guida { position: fixed; inset: 10%; background: #fff; border: 2px solid #333; }
+  #avviso { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); color: #fff; }
+</style>
+</head>
+<body>
+<nav id="barra">Barra laterale</nav>
+<main>
+  <h1>Finestre</h1>
+  <button id="apri-guida" type="button">Guida</button>
+  <button id="apri-avviso" type="button">Avviso</button>
+  <button id="apri-nativa" type="button">Informazioni</button>
+</main>
+<!-- Si chiude con Esc. -->
+<div id="guida" role="dialog" aria-modal="true" aria-label="Guida" hidden>Come si usa la pagina.</div>
+<!-- Un velo che copre tutto, senza ruolo: Esc non lo chiude. -->
+<div id="avviso" hidden>Attenzione: leggere le istruzioni.</div>
+<!-- <dialog> aperto con showModal(): Esc lo chiude il browser. -->
+<dialog id="nativa">Informazioni sull'autore.</dialog>
+<script>
+  document.getElementById("apri-guida").onclick = () => { document.getElementById("guida").hidden = false; };
+  document.getElementById("apri-avviso").onclick = () => { document.getElementById("avviso").hidden = false; };
+  document.getElementById("apri-nativa").onclick = () => document.getElementById("nativa").showModal();
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") document.getElementById("guida").hidden = true;
+  });
+</script>
+</body>
+</html>

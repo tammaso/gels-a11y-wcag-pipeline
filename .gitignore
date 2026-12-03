@@ -14,6 +14,7 @@ node_modules/
 # Report generati e cache dei test
 a11y-report/
 reports/
+uscite/
 .cache/
 
 # Sessioni di login salvate da Playwright: contengono credenziali

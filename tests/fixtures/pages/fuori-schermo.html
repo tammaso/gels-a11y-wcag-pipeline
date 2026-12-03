@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elementi fuori dallo schermo (R3)</title>
+<style>
+  .solo-lettori { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Elementi tagliati dal bordo della finestra</h1>
+  <!-- In parte fuori a sinistra: conta. -->
+  <div id="a-sinistra" style="margin-left: -80px; width: 300px">Spostato a sinistra: la prima parte non si vede.</div>
+  <!-- Del tutto fuori (testo per i lettori di schermo): solo nel dettaglio. -->
+  <span id="per-lettori" class="solo-lettori">Testo per i lettori di schermo</span>
+  <!-- Tagliato dal suo contenitore: non conta. -->
+  <div style="overflow: hidden; width: 200px"><div id="tagliato-dentro" style="margin-left: -100px; width: 400px">Tagliato dal contenitore.</div></div>
+  <!-- Trasparente: non conta. -->
+  <div id="trasparente" style="opacity: 0; margin-left: -80px">Trasparente</div>
+  <p id="dentro">Testo che sta nella finestra.</p>
+</main>
+</body>
+</html>

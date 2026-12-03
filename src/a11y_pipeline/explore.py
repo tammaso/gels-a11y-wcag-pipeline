@@ -29,14 +29,17 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Callable
 from urllib.parse import urlsplit, urlunsplit
 
+from a11y_pipeline.browser import NotHtml
 from a11y_pipeline.models import ExplorationStep, PageResult, StepOutcome
-from a11y_pipeline.runner import INITIAL_STATE, scan_state
+from a11y_pipeline.runner import INITIAL_STATE, check_other_widths, default_plan, page_hooks, scan_state
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
 
     from a11y_pipeline.browser import BrowserSession
     from a11y_pipeline.engines import Engine
+    from a11y_pipeline.measures import Measure
+    from a11y_pipeline.widths import WidthPlan
 
 # Comandi che non vanno mai cliccati in automatico, riconosciuti dal nome accessibile.
 RISKY_NAMES = re.compile(
@@ -381,6 +384,7 @@ class ExplorationSummary:
     pages_not_checked: list[dict] = field(default_factory=list)
     non_html_links: list[str] = field(default_factory=list)
     external_links: list[str] = field(default_factory=list)
+    per_object: bool = False  # True: ogni oggetto esplorato a sé, con i propri limiti (ingresso da Excel)
 
     def reach(self, limit: str) -> None:
         if limit not in self.limit_reached:
@@ -390,19 +394,43 @@ class ExplorationSummary:
         return asdict(self)
 
 
+def merge_summaries(summaries: list[ExplorationSummary], config: ExploreConfig) -> ExplorationSummary:
+    """Riepilogo unico delle esplorazioni dei singoli oggetti (i limiti valgono per oggetto)."""
+    merged = ExplorationSummary(scope=[], limits=config.limits(), per_object=True)
+    for s in summaries:
+        for limit in s.limit_reached:
+            merged.reach(limit)
+        merged.pages_checked += s.pages_checked
+        merged.states_checked += s.states_checked
+        merged.actions_tried += s.actions_tried
+        merged.pages_not_checked.extend(s.pages_not_checked)
+        for name in ("scope", "non_html_links", "external_links"):
+            items = getattr(merged, name)
+            for item in getattr(s, name):
+                if item not in items:
+                    items.append(item)
+    return merged
+
+
 def explore_site(
     session: "BrowserSession",
     start_urls: list[str],
     engines: list["Engine"],
     config: ExploreConfig | None = None,
     progress: Callable[[str], None] | None = None,
+    plan: "WidthPlan | None" = None,
+    measures: "list[Measure] | tuple" = (),
 ) -> tuple[list[PageResult], ExplorationSummary]:
-    """Esplora i siti a partire dagli indirizzi indicati e controlla ogni pagina e stato trovati."""
+    """Esplora i siti a partire dagli indirizzi indicati e controlla ogni pagina e stato trovati.
+
+    Gli stati si esplorano alla larghezza di base del ``plan``; alle altre larghezze ogni pagina
+    trovata si controlla nello stato iniziale (§4).
+    """
     config = config or ExploreConfig()
     _validate_selectors(session, config.exclude_selectors)
     scope = [normalize_url(p) or p for p in config.scope] or list(dict.fromkeys(default_scope(u) for u in start_urls))
     summary = ExplorationSummary(scope=scope, limits=config.limits())
-    explorer = _Explorer(session, engines, config, scope, summary, progress)
+    explorer = _Explorer(session, engines, config, scope, summary, progress, plan or default_plan(session), measures)
     for url in start_urls:
         explorer.add_link(url, start=True)
     return explorer.run(), summary
@@ -429,9 +457,13 @@ class _Explorer:
         scope: list[str],
         summary: ExplorationSummary,
         progress: Callable[[str], None] | None,
+        plan: "WidthPlan",
+        measures: "list[Measure] | tuple" = (),
     ) -> None:
         self.session = session
         self.engines = engines
+        self.plan = plan
+        self.measures = list(measures)
         self.config = config
         self.scope = scope
         self.summary = summary
@@ -482,7 +514,9 @@ class _Explorer:
                     self.progress(f"[pagina {self.summary.pages_checked}] {url}")
                 result = self.explore_page(url)
                 results.append(result)
-                if self.progress and not result.error:
+                if self.progress and result.non_html:
+                    self.progress(f"    file non HTML ({result.response.content_type}): nessun controllo")
+                elif self.progress and not result.error:
                     self.progress(f"    stati controllati: {len(result.states)} · comandi: {len(result.steps)}")
         finally:
             self._close()
@@ -513,15 +547,30 @@ class _Explorer:
         self.click_at.clear()
         try:
             self._open(url)
+        except NotHtml as exc:  # riconosciuto dal tipo di contenuto, non dall'estensione
+            result.non_html = True
+            result.response = exc.info
+            if url not in self.summary.non_html_links:
+                self.summary.non_html_links.append(url)
+            return result
+        except Exception as exc:
+            result.unreachable = True
+            result.response = getattr(exc, "info", None)
+            result.error = f"pagina non raggiungibile: {_first_line(exc)}"
+            return result
+        result.response = self.session.last_response
+        result.widths.append(self.plan.base.name)
+        try:
             self.known.add(normalize_url(self.page.url) or url)  # eventuale reindirizzamento
-            self._scan(result, INITIAL_STATE)
+            kept = self._scan(result, INITIAL_STATE)
             actions = self._triage(self._candidates(), url, result, [])
         except Exception as exc:  # una pagina che non si apre non deve fermare le altre
             result.error = f"{type(exc).__name__}: {_first_line(exc)}"
             return result
 
         frontier: deque[tuple[list[Candidate], list[Candidate]]] = deque([([], actions)])
-        current: list[Candidate] | None = []  # stato in cui si trova la pagina (clic dal caricamento)
+        # Stato in cui si trova la pagina (clic dal caricamento); None se non è noto.
+        current: list[Candidate] | None = [] if kept else None
         # Nella stessa pagina un comando con lo stesso ruolo e nome si prova una volta sola: per
         # esempio i segnaposti di una mappa che ricompaiono dopo ogni clic su una tappa.
         tried_here: dict[tuple[str, str], str] = {}
@@ -555,6 +604,8 @@ class _Explorer:
                 except Exception as exc:
                     result.steps.append(ExplorationStep(label, StepOutcome.ERROR, _first_line(exc)))
                     current = None
+        # Le altre larghezze: la pagina si riapre (in una scheda a parte) nello stato iniziale.
+        check_other_widths(self.session, url, self.engines, self.plan, result, self.measures, self._init_script())
         return result
 
     def _try(
@@ -615,7 +666,7 @@ class _Explorer:
             step(StepOutcome.LIMIT, "limite di stati raggiunto")
             return state
         self.checked_changes.add(fingerprint)
-        self._scan(result, label)
+        kept = self._scan(result, label)
         step(StepOutcome.CHECKED)
 
         if len(path) + 1 < self.config.max_depth:
@@ -623,7 +674,7 @@ class _Explorer:
             new_actions = self._triage(fresh, url, result, [*path, cand])
             if new_actions:
                 frontier.append(([*path, cand], new_actions))
-        return state
+        return state if kept else None
 
     def _triage(self, candidates: list[Candidate], url: str, result: PageResult, path: list[Candidate]) -> list[Candidate]:
         """Separa collegamenti (da visitare), comandi da provare e comandi da saltare."""
@@ -653,14 +704,18 @@ class _Explorer:
     def _open(self, url: str) -> None:
         """Apre la pagina con lo stato del browser (localStorage, sessionStorage) di partenza."""
         self._close()
-        init_script = f"{_STORAGE_RESTORE_JS}({json.dumps(self.storage)})" if self.storage else None
+        init_script = self._init_script()
         self.opened_at = time.monotonic()
-        self.page = self.session.open(url, init_script)
+        self.page = self.session.open(url, init_script, viewport=self.plan.base.size, setup=page_hooks(self.measures))
         try:
             snapshot = self.page.evaluate(_STORAGE_SNAPSHOT_JS)
         except Exception:  # documento non HTML, pagina che cambia indirizzo...
             return
         self.storage.setdefault(snapshot["origin"], {"local": snapshot["local"], "session": snapshot["session"]})
+
+    def _init_script(self) -> str | None:
+        """Script che ripristina lo stato del browser di partenza (vedi _STORAGE_RESTORE_JS)."""
+        return f"{_STORAGE_RESTORE_JS}({json.dumps(self.storage)})" if self.storage else None
 
     def _close(self) -> None:
         if self.page is not None:
@@ -681,9 +736,27 @@ class _Explorer:
             if self._click(cand) is None:
                 raise RuntimeError(f"comando non ritrovato ripetendo i clic: {cand.label}")
 
-    def _scan(self, result: PageResult, state: str) -> None:
+    def _scan(self, result: PageResult, state: str) -> bool:
+        """Controlla lo stato attuale. Restituisce False se dopo il controllo la pagina è cambiata.
+
+        Succede con i motori che cambiano la dimensione della finestra (``resizes_page``): un menu
+        che si chiude quando la finestra si stringe, per esempio. E con le misure che agiscono
+        sulla pagina (``changes_page``): U5 preme Esc per chiudere la finestra aperta. Il comando
+        successivo allora riapre la pagina e ripete i clic invece di partire da uno stato sbagliato.
+        """
         self.summary.states_checked += 1
-        scan_state(self.page, result.url, self.engines, state, result)
+        changes = any(getattr(e, "resizes_page", False) for e in self.engines) or any(
+            getattr(m, "changes_page", False) for m in self.measures
+        )
+        if not changes:
+            scan_state(self.page, result.url, self.engines, state, result, self.plan, self.measures, exploring=True)
+            return True
+        before = self._tokens()
+        scan_state(self.page, result.url, self.engines, state, result, self.plan, self.measures, exploring=True)
+        try:
+            return self._tokens() == before
+        except Exception:
+            return False
 
     def _candidates(self) -> list[Candidate]:
         return [Candidate.from_js(d) for d in self.page.evaluate(_CANDIDATES_JS, self.js_config)]

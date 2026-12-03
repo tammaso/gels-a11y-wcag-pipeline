@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elementi fissi</title>
+<style>
+  /* R8: testata (100 px) e piede (80 px) fissi: coprono il 48 % di uno schermo alto 375 px, il 22 %
+     di uno alto 812 px. Lo sfondo fisso grande quanto la finestra non conta. */
+  body { margin: 0; font: 16px sans-serif; }
+  #sfondo { position: fixed; inset: 0; z-index: -1; background: #eef; }
+  #testata { position: fixed; top: 0; left: 0; right: 0; height: 100px; background: #036; color: #fff; }
+  #menu { position: fixed; top: 10px; right: 10px; }
+  #piede { position: fixed; bottom: 0; left: 0; right: 0; height: 80px; background: #036; color: #fff; }
+  main { padding: 110px 16px 90px; }
+</style>
+</head>
+<body>
+<div id="sfondo"></div>
+<header id="testata">Titolo <nav id="menu">Menu</nav></header>
+<main>
+  <p>Il contenuto scorre sotto la testata e il piede.</p>
+  <p style="height: 1500px">Altro contenuto.</p>
+</main>
+<footer id="piede">Piede</footer>
+</body>
+</html>
