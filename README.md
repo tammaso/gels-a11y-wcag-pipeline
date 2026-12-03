@@ -277,6 +277,47 @@ pagina relativi, come `./css/stile.css`), librerie con la versione (jQuery 1.8.3
 calcola nello stato iniziale, alla larghezza di base: nel dettaglio degli oggetti è `impronta`,
 in `report.json` è `fingerprint`.
 
+### Confronto con il registro delle serie
+
+Con un file Excel, `--serie PERCORSO` confronta l'impronta di ogni oggetto con il registro delle
+serie dell'anno scolastico (`docs/catena.md`, §7). Il registro lo scrivono gli anelli successivi
+della catena; la consolle lo legge soltanto. Un registro sbagliato ferma il lancio prima di
+aprire il browser.
+
+```bash
+a11y-check oggetti.xlsx --serie registri/2026-27/serie.yaml
+```
+
+```yaml
+anno: "2026-27"
+serie:
+  - id: S01
+    nome: "Linee del tempo - Avventure nell'arte"
+    categoria: "Linee del tempo"
+    oggetto_riferimento:
+      input_id: "SS1 Arte!93"
+      url: "https://..."
+      dettaglio: "riferimenti/S01.json"   # dettaglio dell'oggetto (oggetti/*.json di un lancio),
+                                           # relativo al file del registro
+    impronta: {risorse: [...], struttura: [...]}   # se manca, quella del dettaglio
+```
+
+Per ogni oggetto: somiglianza delle risorse e della struttura verso ogni serie (indice di
+Jaccard, da 0 a 1) e classificazione rispetto alla più somigliante:
+
+| classificazione | regola (soglie in `data/misure.yaml`, sezione `confronto_serie`) |
+|---|---|
+| `stessa_serie` | stesse risorse e struttura ≥ 0,90 |
+| `variante` | altrimenti, risorse ≥ 0,50 oppure struttura ≥ 0,70 |
+| `nuova` | nessuna serie oltre queste soglie |
+
+Nel dettaglio (`confronto_serie`) ci sono anche la seconda serie candidata, se è quasi altrettanto
+somigliante, le risorse in più e in meno, se la categoria è diversa da quella della serie e le
+**novità**: errori WCAG (stesso `rule_id` e selettore) e misure oltre soglia o da verificare
+(stessa misura e larghezza) che l'oggetto ha e l'oggetto di riferimento della serie no. Le
+novità si calcolano per `stessa_serie` e `variante`, se il registro indica il dettaglio
+dell'oggetto di riferimento. Senza `--serie`, `classificazione` vale `non_confrontato`.
+
 Altre opzioni: `a11y-check --help`.
 
 ### Risultati
@@ -293,16 +334,15 @@ un lancio):
 
 | file | contenuto |
 |---|---|
-| `lancio.json` | versione dello schema, della consolle e di axe-core, date e durata, file Excel e foglio, larghezze, misure, opzioni, conteggi degli esiti |
-| `riepilogo.csv` | una riga per ogni riga del file Excel, anche quelle con problemi di ingresso: esito, risposta, errori WCAG, misure oltre soglia, stati, durata, file di dettaglio |
+| `lancio.json` | versione dello schema, della consolle e di axe-core, date e durata, file Excel e foglio, registro delle serie usato, larghezze, misure, opzioni, conteggi degli esiti |
+| `riepilogo.csv` | una riga per ogni riga del file Excel, anche quelle con problemi di ingresso: esito, risposta, serie e classificazione, errori WCAG, misure oltre soglia, novità, stati, durata, file di dettaglio |
 | `misure.csv` | una riga per oggetto × misura × larghezza × stato, con `input_id` in prima colonna |
 | `oggetti/<foglio>_<riga>.json` | dettaglio di un oggetto: risposta, errori WCAG raggruppati (stati e larghezze in cui compaiono), misure, pagine, esplorazione |
 | `report.html` | il report per il controllo a occhio (si toglie con `--no-html`) |
 
 Le righe con lo stesso URL hanno un dettaglio solo, quello della prima riga (`uguale_a`). I CSV
-sono in UTF-8 con la virgola come separatore. Il confronto con le serie arriva con il punto 4
-del §9: per ora `classificazione` vale `non_confrontato`. La struttura è indicata da
-`schema_version`, che aumenta a ogni modifica.
+sono in UTF-8 con la virgola come separatore. La struttura è indicata da `schema_version`, che
+aumenta a ogni modifica.
 
 Gli esiti usano il vocabolario W3C [EARL](https://www.w3.org/TR/EARL10-Schema/):
 `failed` (errore) e `cantTell` (da verificare). Gli errori trovati dentro iframe di altre
@@ -361,6 +401,7 @@ src/a11y_pipeline/
   responsive.py     misure R1, R2, R3 (e criterio 1.4.10 a 320 px) e R10
   usability.py      misure U1 e U2, dagli eventi della pagina
   fingerprint.py    impronta del modello (risorse, librerie, generatore, struttura)
+  series.py         confronto con il registro delle serie (--serie)
   output.py         uscita di un lancio da Excel: lancio.json, riepilogo.csv, misure.csv, oggetti/
   explore.py        esplorazione automatica di pagine e stati (--esplora)
   engines/axe.py    axe-core iniettato nella pagina e in ogni iframe (runPartial/finishRun)
@@ -370,6 +411,7 @@ src/a11y_pipeline/
   report.py         riepilogo per criterio, report JSON e HTML
 tests/              unit test, test con browser, regressione ACT
   fixtures/oggetti.xlsx   Excel di prova (si rigenera con fixtures/crea_oggetti_xlsx.py)
+  fixtures/serie/         registro delle serie di prova, con un dettaglio di riferimento
 examples/           esempio di scenario
 docs/catena.md      la catena di analisi e restyling di cui la consolle è il primo anello
 ```

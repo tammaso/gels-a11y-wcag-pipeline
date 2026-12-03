@@ -19,6 +19,7 @@ from a11y_pipeline.measures import active_measures, covered_criteria
 from a11y_pipeline.models import PageResult
 from a11y_pipeline.output import (
     ObjectResult,
+    compare_objects,
     default_out_dir,
     holds_a_launch,
     launch_info,
@@ -27,6 +28,7 @@ from a11y_pipeline.output import (
 )
 from a11y_pipeline.report import blocking_findings, build_report, render_html, write_html, write_json
 from a11y_pipeline.runner import check_page, check_pages, default_scenario, load_scenario
+from a11y_pipeline.series import RegistryError, load_registry, load_thresholds
 from a11y_pipeline.sources import resolve_targets
 from a11y_pipeline.widths import DEFAULT_ENGINE_WIDTHS, NAMED, WidthPlan, parse_width, parse_widths, width_for
 
@@ -130,6 +132,14 @@ def build_parser() -> argparse.ArgumentParser:
     excel.add_argument("--foglio", metavar="NOME", help="foglio da leggere (default: il primo)")
     excel.add_argument("--colonna-url", metavar="INTESTAZIONE", help="intestazione della colonna con gli URL")
     excel.add_argument("--colonna-categoria", metavar="INTESTAZIONE", help="intestazione della colonna con la categoria")
+    excel.add_argument(
+        "--serie",
+        metavar="PERCORSO",
+        help=(
+            "registro delle serie (YAML o JSON) con cui confrontare l'impronta degli oggetti: "
+            "stessa_serie, variante o nuova, con le novità rispetto all'oggetto di riferimento"
+        ),
+    )
 
     explore = parser.add_argument_group(
         "esplorazione automatica",
@@ -273,12 +283,27 @@ def main(argv: list[str] | None = None) -> int:
             print("Nessuna riga con un oggetto da analizzare.", file=sys.stderr)
             return 2
     else:
-        if args.foglio or args.colonna_url or args.colonna_categoria:
-            parser.error("--foglio, --colonna-url e --colonna-categoria valgono solo con un file Excel")
+        if args.foglio or args.colonna_url or args.colonna_categoria or args.serie:
+            parser.error("--foglio, --colonna-url, --colonna-categoria e --serie valgono solo con un file Excel")
         urls = resolve_targets(args.targets)
         if not urls:
             print("Nessuna pagina da controllare.", file=sys.stderr)
             return 2
+
+    registry = None
+    thresholds = load_thresholds()
+    if args.serie:  # prima di aprire il browser: un registro sbagliato ferma subito il lancio
+        try:
+            registry = load_registry(args.serie)
+        except RegistryError as exc:
+            print(f"Registro delle serie: {exc}", file=sys.stderr)
+            return 2
+        print(
+            f"Registro delle serie: {registry.path.name}"
+            + (f", anno {registry.anno}" if registry.anno else "")
+            + f", {len(registry.series)} serie.",
+            file=sys.stderr,
+        )
 
     measures = active_measures()
     started = datetime.now().astimezone()
@@ -397,6 +422,8 @@ def main(argv: list[str] | None = None) -> int:
 
     rows: list[dict] = []
     if excel is not None:
+        if registry is not None:
+            compare_objects(objects, registry, thresholds)
         rows = summary_rows(excel, objects)
         launch = launch_info(
             started=started,
@@ -409,6 +436,7 @@ def main(argv: list[str] | None = None) -> int:
             measures=measure_ids,
             options=launch_options(args),
             html=not args.no_html,
+            registry=registry.info(thresholds) if registry is not None else None,
         )
         write_outputs(out_dir, excel, objects, launch, rows, None if args.no_html else render_html(report))
     else:
@@ -429,6 +457,14 @@ def main(argv: list[str] | None = None) -> int:
             + " · ".join(f"{name}: {count}" for name, count in outcomes.most_common())
             + f" · URL ripetuti: {repeated}"
         )
+        if registry is not None:
+            kinds = Counter(o.comparison["classificazione"] for o in objects if o.comparison)
+            with_news = sum(1 for o in objects if o.comparison and o.comparison.get("novita"))
+            print(
+                "Serie: "
+                + (" · ".join(f"{name}: {count}" for name, count in kinds.most_common()) or "nessun oggetto HTML")
+                + f" · oggetti con novità: {with_news}"
+            )
     print(
         f"\nPagine: {len(results)} (non aperte: {len(page_errors)}, file non HTML: {len(non_html)}) · "
         f"errori bloccanti: {len(blocking)} · criteri con errori: {', '.join(criteria_with_errors) or 'nessuno'}"

@@ -110,3 +110,19 @@ misure:
     larghezze: base
     unita: numero
     soglia: "== 0"
+
+# Confronto con il registro delle serie (docs/catena.md, §7, --serie). Somiglianze da 0 a 1
+# (indice di Jaccard tra gli insiemi di risorse e di coppie della struttura). Proposte, da tarare
+# sui primi lanci reali.
+#
+#   stessa_serie: stesse risorse (hash_risorse uguale) e struttura >= stessa_serie_struttura
+#   variante:     altrimenti, risorse >= variante_risorse oppure struttura >= variante_struttura
+#   nuova:        nessuna serie oltre queste soglie
+#   seconda_candidata: si segnala la seconda serie se entrambe le somiglianze differiscono da
+#                 quelle della prima meno di così (ambiguità)
+
+confronto_serie:
+  stessa_serie_struttura: 0.90
+  variante_risorse: 0.50
+  variante_struttura: 0.70
+  seconda_candidata: 0.10

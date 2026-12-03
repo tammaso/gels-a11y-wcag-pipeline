@@ -30,9 +30,9 @@ from a11y_pipeline.catalog import load_catalog, sort_key
 from a11y_pipeline.excel import ERRORE, OK, ExcelInput, ExcelTarget, outcome_of
 from a11y_pipeline.measures import DA_VERIFICARE, OLTRE_SOGLIA, Measurement
 from a11y_pipeline.models import Outcome, PageResult, ResponseInfo
+from a11y_pipeline.series import NON_CONFRONTATO, Registry, Thresholds, compare
 
 SCHEMA_VERSION = 1
-NON_CONFRONTATO = "non_confrontato"  # senza registro delle serie (§7)
 HTML_SNIPPET = 300  # caratteri del frammento HTML di un errore
 OBJECTS_DIR = "oggetti"
 DEFAULT_ROOT = Path("uscite")
@@ -57,6 +57,7 @@ class ObjectResult:
     results: list[PageResult]  # la pagina dell'URL e, con l'esplorazione, le altre pagine trovate
     exploration: Any = None  # ExplorationSummary dell'oggetto, con --esplora
     durata_s: float = 0.0
+    comparison: dict | None = None  # confronto con il registro delle serie (§7), con --serie
 
     @property
     def input_id(self) -> str:
@@ -212,6 +213,27 @@ def _exploration_detail(summary) -> dict:
     }
 
 
+def _measures(obj: ObjectResult) -> list[dict]:
+    return [m.to_dict() for r in obj.results for m in r.measures]
+
+
+def compare_objects(objects: list[ObjectResult], registry: Registry, thresholds: Thresholds) -> None:
+    """Confronta ogni oggetto HTML con il registro delle serie (``ObjectResult.comparison``)."""
+    for obj in objects:
+        if obj.analysed_html:
+            obj.comparison = compare(
+                obj.main.fingerprint, obj.target.categoria, group_wcag(obj.results), _measures(obj),
+                registry, thresholds,
+            )
+
+
+def _comparison(obj: ObjectResult) -> dict | None:
+    """``confronto_serie``: null per i file non HTML e le pagine che non si aprono."""
+    if not obj.analysed_html:
+        return None
+    return obj.comparison if obj.comparison is not None else {"classificazione": NON_CONFRONTATO}
+
+
 def object_detail(obj: ObjectResult, excel: ExcelInput) -> dict:
     """Contenuto di ``oggetti/<foglio>_<riga>.json``."""
     row = next(r for r in excel.rows if r.input_id == obj.input_id)
@@ -232,9 +254,9 @@ def object_detail(obj: ObjectResult, excel: ExcelInput) -> dict:
         "durata_s": round(obj.durata_s, 1),
         # Per i file non HTML e le pagine che non si aprono: null, non zero (non sono stati analizzati).
         "impronta": main.fingerprint if main else None,  # della prima pagina, nello stato iniziale
-        "confronto_serie": {"classificazione": NON_CONFRONTATO} if obj.analysed_html else None,  # punto 4 del §9
+        "confronto_serie": _comparison(obj),
         "wcag_conteggi": wcag_counts(groups) if obj.analysed_html else None,
-        "misure": [m.to_dict() for r in obj.results for m in r.measures],
+        "misure": _measures(obj),
         "wcag": groups,
         "pagine": [_page_detail(r, obj.exploration is not None) for r in obj.results],
         "esplorazione": _exploration_detail(obj.exploration) if obj.exploration is not None else None,
@@ -284,8 +306,14 @@ def _analysis_columns(obj: ObjectResult) -> dict:
     if obj.analysed_html:
         counts = wcag_counts(group_wcag(obj.results))
         measures = [m for r in obj.results for m in r.measures]
+        comparison = _comparison(obj)
+        news = comparison.get("novita")
         columns.update(
-            classificazione=NON_CONFRONTATO,
+            serie=comparison.get("serie"),
+            classificazione=comparison["classificazione"],
+            somiglianza_risorse=comparison.get("somiglianza_risorse"),
+            somiglianza_struttura=comparison.get("somiglianza_struttura"),
+            novita=None if news is None else len(news),
             wcag_errori=counts["errori"],
             wcag_da_verificare=counts["da_verificare"],
             misure_oltre_soglia=_tags(measures, OLTRE_SOGLIA),
@@ -317,8 +345,9 @@ def launch_info(
     measures: list[str],
     options: dict,
     html: bool,
+    registry: dict | None = None,
 ) -> dict:
-    """Contenuto di ``lancio.json``."""
+    """Contenuto di ``lancio.json``. ``registry``: descrizione del registro delle serie usato."""
     axe = next((e.get("version") for e in engines if e.get("name") == "axe-core"), None)
     return {
         "schema_version": SCHEMA_VERSION,
@@ -336,7 +365,7 @@ def launch_info(
             "colonna_categoria": excel.category_column,
             "righe_ignorate": list(excel.ignored_rows),
         },
-        "registro_serie": None,  # --serie, punto 4 del §9
+        "registro_serie": registry,  # --serie (§7); null senza registro
         "larghezze": widths,
         "misure": measures,
         "opzioni": options,
