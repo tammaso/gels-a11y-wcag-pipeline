@@ -14,6 +14,8 @@ from a11y_pipeline.measures import (
     OK,
     OLTRE_SOGLIA,
     MeasureSpec,
+    active_measures,
+    covered_criteria,
     evaluate_threshold,
     load_specs,
 )
@@ -74,6 +76,20 @@ def test_default_plans():
     assert plan_from("--larghezze", "375,768").engine_widths == {"1280"}
     assert plan_from("--larghezze", "320", "--larghezze-axe", "320").engine_widths == {"320"}
     assert plan_from("--viewport", "375x812").base.name == "375"
+    # --reflow aggiunge la larghezza 320, dove R1 controlla anche il criterio 1.4.10; axe resta alla base.
+    reflow = plan_from("--reflow")
+    assert names(reflow.all()) == ["1280", "320"] and reflow.engine_widths == {"1280"}
+    assert names(plan_from("--reflow", "--larghezze", "375").all()) == ["1280", "320", "375"]
+    assert len(plan_from("--reflow", excel=True).all()) == len(NAMED)
+
+
+def test_the_reflow_engine_is_gone(capsys):
+    from a11y_pipeline.cli import main
+
+    with pytest.raises(SystemExit) as exc:
+        main(["x.html", "--engine", "reflow"])
+    assert exc.value.code == 2
+    assert "--reflow" in capsys.readouterr().err
 
 
 def test_unknown_width_is_a_usage_error():
@@ -133,10 +149,34 @@ def test_where_a_measure_runs():
     assert everywhere.applies_to(base, base) and everywhere.applies_to(narrow, base)
     once = MeasureSpec(id="Y", nome="y", categoria="usabilita", larghezze="una_volta")
     assert once.applies_to(base, base) and not once.applies_to(narrow, base)
+    assert once.runs_at(base, base, True) and not once.runs_at(base, base, False)
+    every_state = MeasureSpec(id="Z", nome="z", categoria="usabilita", larghezze="base")
+    assert every_state.runs_at(base, base, False) and not every_state.runs_at(narrow, base, True)
+
+
+def test_criteria_covered_by_the_measures():
+    r1 = MeasureSpec(id="R1", nome="r", categoria="responsivita", unita="px", soglia="<= 2", wcag="1.4.10",
+                     errore_wcag_a=("320",))
+    r10 = MeasureSpec(id="R10", nome="m", categoria="responsivita", larghezze="una_volta", wcag="1.4.4")
+
+    class Group:
+        specs = [r1, r10]
+
+    base, narrow = parse_width("1280"), parse_width("320")
+    assert r1.wcag_error_at(narrow) and not r1.wcag_error_at(base)
+    # 1.4.10 è coperto solo se R1 gira a 320; R10 è collegato a 1.4.4 ma non ne dà errori.
+    assert covered_criteria([Group()], [base, narrow], base) == {"1.4.10"}
+    assert covered_criteria([Group()], [base], base) == set()
 
 
 def test_catalog_file(tmp_path):
-    assert load_specs() == {}  # le misure arrivano dal punto 3 del §9
+    specs = load_specs()
+    assert list(specs) == ["R1", "R2", "R3", "R10", "U1", "U2"]
+    assert specs["R1"].errore_wcag_a == ("320",) and specs["R1"].wcag == "1.4.10"
+    assert specs["R10"].once and specs["U1"].larghezze == "base"
+    # Ogni misura del catalogo ha la sua implementazione, raggruppate per classe.
+    groups = {type(m).__name__: [s.id for s in m.specs] for m in active_measures()}
+    assert groups == {"LayoutMeasures": ["R1", "R2", "R3"], "MetaViewport": ["R10"], "PageEvents": ["U1", "U2"]}
     path = tmp_path / "misure.yaml"
     path.write_text(
         "misure:\n"
@@ -151,6 +191,9 @@ def test_catalog_file(tmp_path):
     path.write_text("misure:\n  - {id: Z, nome: z, categoria: estetica}\n", encoding="utf-8")
     with pytest.raises(ValueError, match="categoria"):
         load_specs(path)
+    path.write_text("misure:\n  - {id: Z, nome: z, categoria: usabilita, errore_wcag_a: ['320']}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="wcag"):
+        load_specs(path)
 
 
 # --- con browser -----------------------------------------------------------------
@@ -160,28 +203,29 @@ class WindowWidth:
     """Misura di prova: la larghezza interna della finestra al momento della misura."""
 
     def __init__(self, spec: MeasureSpec) -> None:
-        self.spec = spec
+        self.specs = [spec]
 
-    def run(self, page, page_url, width, state):
+    def run(self, page, page_url, width, state, specs):
         value = page.evaluate("() => window.innerWidth")
         scrolled = page.evaluate("() => window.scrollY")
-        return [self.spec.result(page_url=page_url, larghezza=width.name, stato=state, valore=value,
-                                 dettaglio={"scrollY": scrolled})]
+        return [s.result(page_url=page_url, larghezza=width.name, stato=state, valore=value,
+                         dettaglio={"scrollY": scrolled}) for s in specs]
 
 
 class Once:
     def __init__(self) -> None:
-        self.spec = MeasureSpec(id="X2", nome="una_volta", categoria="tecnologia", larghezze="una_volta")
+        self.specs = [MeasureSpec(id="X2", nome="una_volta", categoria="tecnologia", larghezze="una_volta")]
 
-    def run(self, page, page_url, width, state):
-        return [self.spec.result(page_url=page_url, larghezza=width.name, stato=state, valore=1, esito=DA_VERIFICARE)]
+    def run(self, page, page_url, width, state, specs):
+        return [s.result(page_url=page_url, larghezza=width.name, stato=state, valore=1, esito=DA_VERIFICARE)
+                for s in specs]
 
 
 class Broken:
     def __init__(self) -> None:
-        self.spec = MeasureSpec(id="X3", nome="guasta", categoria="usabilita", larghezze=("320",))
+        self.specs = [MeasureSpec(id="X3", nome="guasta", categoria="usabilita", larghezze=("320",))]
 
-    def run(self, page, page_url, width, state):
+    def run(self, page, page_url, width, state, specs):
         raise RuntimeError("misura guasta\nseconda riga")
 
 

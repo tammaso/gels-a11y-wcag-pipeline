@@ -15,7 +15,7 @@ from a11y_pipeline.catalog import sort_key
 from a11y_pipeline.engines import get_engine
 from a11y_pipeline.excel import ExcelInputError, is_excel, read_excel
 from a11y_pipeline.explore import ExploreConfig, explore_site, merge_summaries
-from a11y_pipeline.measures import active_measures
+from a11y_pipeline.measures import active_measures, covered_criteria
 from a11y_pipeline.models import PageResult
 from a11y_pipeline.output import (
     ObjectResult,
@@ -28,7 +28,9 @@ from a11y_pipeline.output import (
 from a11y_pipeline.report import blocking_findings, build_report, render_html, write_html, write_json
 from a11y_pipeline.runner import check_page, check_pages, default_scenario, load_scenario
 from a11y_pipeline.sources import resolve_targets
-from a11y_pipeline.widths import DEFAULT_ENGINE_WIDTHS, NAMED, WidthPlan, parse_widths, width_for
+from a11y_pipeline.widths import DEFAULT_ENGINE_WIDTHS, NAMED, WidthPlan, parse_width, parse_widths, width_for
+
+REFLOW_WIDTH = "320"  # larghezza aggiunta da --reflow
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -77,7 +79,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--reflow",
         action="store_true",
-        help="controlla anche a 320×256 px se la pagina scorre in orizzontale (criterio 1.4.10 Reflow)",
+        help=(
+            "aggiunge la larghezza 320 (320×640 px), dove la misura R1 controlla anche il criterio "
+            "1.4.10 Reflow (con un file Excel c'è già)"
+        ),
     )
     parser.add_argument("--browser-channel", default=None, help='es. "chrome" per usare Google Chrome installato')
     parser.add_argument("--headed", action="store_true", help="mostra il browser durante il controllo")
@@ -178,19 +183,22 @@ def build_parser() -> argparse.ArgumentParser:
 def width_plan(args: argparse.Namespace, multi: bool) -> WidthPlan:
     """Larghezze del lancio (§4). ``multi``: più larghezze per default (ingresso da Excel)."""
     base = width_for(parse_viewport(args.viewport))
+    several = bool(args.larghezze) or multi
     if args.larghezze:
         widths = parse_widths(args.larghezze)
     elif multi:
         widths = parse_widths("tutte")
     else:
-        return WidthPlan.single(base) if not args.larghezze_axe else WidthPlan(
-            base, [base], {w.name for w in parse_widths(args.larghezze_axe)}
-        )
+        widths = [base]
+    if args.reflow and REFLOW_WIDTH not in {w.name for w in widths}:
+        widths.append(parse_width(REFLOW_WIDTH))  # dove R1 controlla anche il criterio 1.4.10
     if args.larghezze_axe:
         engine_widths = {w.name for w in parse_widths(args.larghezze_axe)}
-    else:
+    elif several:
         requested = {w.name for w in widths} | {base.name}
         engine_widths = {name for name in DEFAULT_ENGINE_WIDTHS if name in requested} or {base.name}
+    else:
+        engine_widths = {base.name}  # una sola larghezza (più quella di --reflow): axe solo alla base
     return WidthPlan(base, widths, engine_widths)
 
 
@@ -235,6 +243,14 @@ def main(argv: list[str] | None = None) -> int:
         plan = width_plan(args, multi=excel_input)
     except ValueError as exc:
         parser.error(f"--viewport, --larghezze o --larghezze-axe: {exc}")
+    engine_names = list(dict.fromkeys(args.engine or ["axe"]))
+    try:
+        engines = [
+            get_engine(name, enable_rules=args.enable_rule, disable_rules=args.disable_rule)
+            for name in engine_names
+        ]
+    except ValueError as exc:
+        parser.error(str(exc))
 
     excel = None
     if excel_input:
@@ -280,15 +296,6 @@ def main(argv: list[str] | None = None) -> int:
     else:
         out_dir = Path("a11y-report")
 
-    engine_names = list(dict.fromkeys(args.engine or ["axe"]))
-    if args.reflow and "reflow" not in engine_names:
-        engine_names.append("reflow")
-    engines = [
-        get_engine("reflow", settle_ms=args.settle_ms)
-        if name == "reflow"
-        else get_engine(name, enable_rules=args.enable_rule, disable_rules=args.disable_rule)
-        for name in engine_names
-    ]
     scenario = load_scenario(args.scenario) if args.scenario else default_scenario
     options = BrowserOptions(
         viewport=plan.base.size,
@@ -366,8 +373,16 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(e, "covered_criteria"):
             info["criteria"] = sorted(e.covered_criteria(), key=sort_key)
         engines_info.append(info)
+    measure_ids = [s.id for m in measures for s in m.specs]
+    if measures:  # le misure che sono anche controlli WCAG (R1 a 320: criterio 1.4.10)
+        engines_info.append({
+            "name": "misure",
+            "version": __version__,
+            "options": {"misure": measure_ids},
+            "criteria": sorted(covered_criteria(measures, plan.all(), plan.base), key=sort_key),
+        })
     measures_at = {
-        w.name: [m.spec.id for m in measures if m.spec.applies_to(w, plan.base)] for w in plan.all()
+        w.name: [s.id for m in measures for s in m.specs if s.applies_to(w, plan.base)] for w in plan.all()
     }
     widths_info = plan.to_list(measures_at)
     analysed = {o.target.url: o.results[0] for o in objects if o.results}
@@ -391,7 +406,7 @@ def main(argv: list[str] | None = None) -> int:
             objects=objects,
             engines=engines_info,
             widths=widths_info,
-            measures=[m.spec.id for m in measures],
+            measures=measure_ids,
             options=launch_options(args),
             html=not args.no_html,
         )

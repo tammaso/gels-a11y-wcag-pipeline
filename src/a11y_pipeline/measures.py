@@ -40,7 +40,8 @@ ESITI = (OK, OLTRE_SOGLIA, DA_VERIFICARE, INDIZIO, NON_MISURABILE)
 
 # Larghezze di una misura
 ALL_WIDTHS = "tutte"
-ONCE = "una_volta"  # una sola volta, alla larghezza di base e nello stato iniziale (es. meta viewport)
+ONCE = "una_volta"  # una sola volta, alla larghezza di base e nel primo stato (es. meta viewport)
+BASE = "base"  # alla larghezza di base, in ogni stato (es. risorse mancanti, errori di script)
 
 MAX_ELEMENTS = 10  # selettori al massimo in "elementi", i più rilevanti
 
@@ -86,22 +87,26 @@ class MeasureSpec:
     categoria: str
     descrizione: str = ""
     metodo: str = ""
-    larghezze: tuple[str, ...] | str = ALL_WIDTHS  # "tutte", "una_volta" o un elenco di nomi
+    larghezze: tuple[str, ...] | str = ALL_WIDTHS  # "tutte", "una_volta", "base" o un elenco di nomi
     unita: str | None = None
     soglia: str | None = None
     wcag: str | None = None
+    errore_wcag_a: tuple[str, ...] = ()  # larghezze a cui oltre soglia è anche un errore WCAG (es. R1 a 320)
 
     @classmethod
     def from_dict(cls, data: dict) -> "MeasureSpec":
         widths = data.get("larghezze", ALL_WIDTHS)
         if isinstance(widths, (list, tuple)):
             widths = tuple(str(w) for w in widths)
-        elif widths not in (ALL_WIDTHS, ONCE):
-            raise ValueError(f"misura {data.get('id')}: larghezze deve essere {ALL_WIDTHS}, {ONCE} o un elenco")
+        elif widths not in (ALL_WIDTHS, ONCE, BASE):
+            raise ValueError(f"misura {data.get('id')}: larghezze deve essere {ALL_WIDTHS}, {ONCE}, {BASE} o un elenco")
         if data.get("categoria") not in CATEGORIES:
             raise ValueError(f"misura {data.get('id')}: categoria sconosciuta {data.get('categoria')!r}")
         soglia = data.get("soglia")
         wcag = data.get("wcag")
+        errore_wcag_a = tuple(str(w) for w in data.get("errore_wcag_a") or ())
+        if errore_wcag_a and wcag is None:
+            raise ValueError(f"misura {data.get('id')}: errore_wcag_a senza il criterio wcag")
         return cls(
             id=str(data["id"]),
             nome=str(data["nome"]),
@@ -112,6 +117,7 @@ class MeasureSpec:
             unita=data.get("unita"),
             soglia=None if soglia is None else str(soglia),
             wcag=None if wcag is None else str(wcag),
+            errore_wcag_a=errore_wcag_a,
         )
 
     @property
@@ -120,11 +126,19 @@ class MeasureSpec:
 
     def applies_to(self, width: "Width", base: "Width") -> bool:
         """True se la misura si esegue a questa larghezza."""
-        if self.larghezze == ONCE:
+        if self.larghezze in (ONCE, BASE):
             return width == base
         if self.larghezze == ALL_WIDTHS:
             return True
         return width.name in self.larghezze
+
+    def runs_at(self, width: "Width", base: "Width", first_state: bool) -> bool:
+        """True se la misura si esegue a questa larghezza e in questo stato."""
+        return self.applies_to(width, base) and (first_state or not self.once)
+
+    def wcag_error_at(self, width: "Width") -> bool:
+        """True se a questa larghezza un valore oltre soglia è anche un errore del catalogo WCAG."""
+        return width.name in self.errore_wcag_a
 
     def result(
         self,
@@ -216,18 +230,56 @@ class Measurement:
 
 
 class Measure(Protocol):
-    """Una misura eseguibile su una pagina aperta."""
+    """Una o più misure eseguite insieme su una pagina aperta (per esempio R1, R2 e R3, che
+    guardano gli stessi elementi).
 
-    spec: MeasureSpec
+    La classe si costruisce con le definizioni (``specs``) delle misure che esegue. ``run``
+    riceve quelle da eseguire adesso (``runs_at``) e restituisce le misure (``Measurement``) e,
+    se una misura è anche un controllo del catalogo WCAG a quella larghezza (``errore_wcag_a``),
+    gli errori WCAG (``Finding``).
 
-    def run(self, page: "Page", page_url: str, width: "Width", state: str) -> list[Measurement]:
-        """Misura la pagina nello stato attuale, alla larghezza indicata."""
+    Facoltativo: ``attach(page)``, chiamato su ogni pagina nuova prima del caricamento, per
+    ascoltare gli eventi (risposte, errori di script) fin dall'inizio.
+    """
+
+    specs: list[MeasureSpec]
+
+    def run(self, page: "Page", page_url: str, width: "Width", state: str, specs: list[MeasureSpec]) -> list:
+        """Esegue le misure ``specs`` sulla pagina nello stato attuale, alla larghezza indicata."""
         ...
 
 
-# id della misura -> classe che la esegue (costruita con la sua MeasureSpec). Vuoto finché
-# non si implementano le misure (punto 3 del §9).
+def runs_at(measure: Measure, width: "Width", base: "Width", first_state: bool) -> list[MeasureSpec]:
+    """Misure del gruppo da eseguire a questa larghezza e in questo stato."""
+    return [s for s in measure.specs if s.runs_at(width, base, first_state)]
+
+
+def covered_criteria(measures: list[Measure], widths: list["Width"], base: "Width") -> set[str]:
+    """Criteri WCAG controllati dalle misure (per esempio 1.4.10 se R1 si esegue a 320)."""
+    return {
+        s.wcag
+        for m in measures
+        for s in m.specs
+        if s.wcag and any(s.wcag_error_at(w) and s.applies_to(w, base) for w in widths)
+    }
+
+
+# id della misura -> classe che la esegue. Una classe può eseguire più misure: viene costruita
+# una volta sola con l'elenco delle loro MeasureSpec. Le classi si registrano nei moduli
+# elencati in _IMPLEMENTATION_MODULES.
 IMPLEMENTATIONS: dict[str, type] = {}
+_IMPLEMENTATION_MODULES = ("a11y_pipeline.responsive", "a11y_pipeline.usability")
+
+
+def register(*ids: str):
+    """Decoratore: ``@register("R1", "R2", "R3")`` sulla classe che esegue quelle misure."""
+
+    def decorate(cls: type) -> type:
+        for mid in ids:
+            IMPLEMENTATIONS[mid] = cls
+        return cls
+
+    return decorate
 
 
 def _catalog_text(path: str | Path | None) -> str:
@@ -260,6 +312,14 @@ def _parse_specs(text: str) -> dict[str, MeasureSpec]:
 
 
 def active_measures(specs: dict[str, MeasureSpec] | None = None) -> list[Measure]:
-    """Misure eseguibili: quelle del catalogo che hanno un'implementazione."""
+    """Misure eseguibili: quelle del catalogo che hanno un'implementazione, raggruppate per classe."""
+    import importlib
+
+    for module in _IMPLEMENTATION_MODULES:
+        importlib.import_module(module)
     specs = load_specs() if specs is None else specs
-    return [IMPLEMENTATIONS[mid](spec) for mid, spec in specs.items() if mid in IMPLEMENTATIONS]
+    groups: dict[type, list[MeasureSpec]] = {}
+    for mid, spec in specs.items():
+        if mid in IMPLEMENTATIONS:
+            groups.setdefault(IMPLEMENTATIONS[mid], []).append(spec)
+    return [cls(group) for cls, group in groups.items()]

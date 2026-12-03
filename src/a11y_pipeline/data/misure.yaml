@@ -3,18 +3,110 @@
 # Qui stanno le definizioni e le soglie: si cambiano senza toccare il codice.
 # Ogni misura:
 #
-#   id:          R1, U3, T5... (come nel §6)
-#   nome:        nome in minuscolo con i trattini bassi (es. scorrimento_orizzontale_pagina)
-#   categoria:   responsivita | usabilita | tecnologia | modello
-#   descrizione: cosa dice la misura
-#   metodo:      come si misura
-#   larghezze:   tutte | una_volta | elenco di nomi del §4 (es. ["320", "375", "1920"])
-#                "una_volta": alla larghezza di base, nello stato iniziale
-#   unita:       px, %, ms, numero... (facoltativa)
-#   soglia:      "<= 2", ">= 16", "45-90" danno da sole ok / oltre_soglia; un testo diverso
-#                (o nessuna soglia) vuol dire che l'esito lo decide la misura
-#   wcag:        criterio WCAG collegato, se c'è (es. "1.4.10"); non sostituisce l'esito WCAG
+#   id:            R1, U3, T5... (come nel §6)
+#   nome:          nome in minuscolo con i trattini bassi (es. scorrimento_orizzontale_pagina)
+#   categoria:     responsivita | usabilita | tecnologia | modello
+#   descrizione:   cosa dice la misura
+#   metodo:        come si misura
+#   larghezze:     tutte | una_volta | base | elenco di nomi del §4 (es. ["320", "375", "1920"])
+#                  "una_volta": alla larghezza di base, nello stato iniziale
+#                  "base": alla larghezza di base, in ogni stato (anche quelli dell'esplorazione)
+#   unita:         px, %, ms, numero... (facoltativa)
+#   soglia:        "<= 2", ">= 16", "45-90", "== 0" danno da sole ok / oltre_soglia; un testo
+#                  diverso (o nessuna soglia) vuol dire che l'esito lo decide la misura
+#   wcag:          criterio WCAG collegato, se c'è (es. "1.4.10"); non sostituisce l'esito WCAG
+#   errore_wcag_a: larghezze a cui un valore oltre soglia è anche un errore del catalogo WCAG
+#                  (criterio "wcag"), con fonte "wcag" e motore "misure" (es. R1 a "320")
 #
-# Le misure si aggiungono qui insieme alla loro implementazione (punti 3, 5 e 6 del §9).
+# Le misure si aggiungono qui insieme alla loro implementazione (punti 3, 5 e 6 del §9): una
+# misura senza implementazione non si esegue.
 
-misure: []
+misure:
+
+  # --- Responsività ---------------------------------------------------------------------
+
+  - id: R1
+    nome: scorrimento_orizzontale_pagina
+    categoria: responsivita
+    descrizione: >
+      Di quanti px la pagina è più larga della finestra: se è oltre soglia, l'utente deve
+      scorrere in orizzontale per leggere.
+    metodo: >
+      max(documentElement.scrollWidth, body.scrollWidth) − documentElement.clientWidth. In
+      "elementi" gli elementi che allargano la pagina, i più sporgenti per primi. A 320 px è
+      anche il controllo WCAG 1.4.10 (Reflow): errore sugli elementi che allargano la pagina,
+      "da verificare" se l'elemento è un contenuto in due dimensioni (immagini, carte, video,
+      tabelle, linee del tempo...) o se la pagina non scorre e il contenuto resta tagliato.
+    larghezze: tutte
+    unita: px
+    soglia: "<= 2"
+    wcag: "1.4.10"
+    errore_wcag_a: ["320"]
+
+  - id: R2
+    nome: scorrimenti_interni
+    categoria: responsivita
+    descrizione: >
+      Componenti che scorrono in orizzontale al loro interno.
+    metodo: >
+      Elementi con overflow-x auto o scroll e scrollWidth > clientWidth + 2; valore = numero.
+      Classificazione: tabella (contiene una table), componente_orizzontale (classe, id o
+      aria-roledescription, del contenitore o di un antenato o discendente, con timeline,
+      carousel, slider, swiper, slick, map, mappa), altrimenti non_classificato.
+    larghezze: tutte
+    unita: numero
+    soglia: "classificati ok; non classificati da verificare"
+
+  - id: R3
+    nome: elementi_fuori_schermo
+    categoria: responsivita
+    descrizione: >
+      Elementi visibili tagliati dal bordo della finestra.
+    metodo: >
+      Elementi visibili (dimensioni > 0, non display:none, visibility:hidden, opacity:0) con
+      right > vw + 2 o left < −2, esclusi quelli dentro un antenato con overflow nascosto o
+      scorrevole; conta solo l'elemento più esterno che esce. Valore = numero degli elementi
+      in parte dentro la finestra; quelli del tutto fuori (di solito menu nascosti a lato o
+      testi per i lettori di schermo) sono contati a parte nel dettaglio.
+    larghezze: tutte
+    unita: numero
+    soglia: "0 ok; altrimenti da verificare"
+
+  - id: R10
+    nome: meta_viewport
+    categoria: responsivita
+    descrizione: >
+      Il tag <meta name="viewport">: senza, o con una larghezza fissa, la pagina sui telefoni
+      si vede rimpicciolita; con lo zoom bloccato non si può ingrandire (WCAG 1.4.4).
+    metodo: >
+      Contenuto dell'ultimo tag (quello che vale). Problemi: assente, larghezza_fissa,
+      larghezza_non_indicata, zoom_bloccato (user-scalable=no o maximum-scale < 2).
+    larghezze: una_volta
+    soglia: "presente con width=device-width e zoom libero"
+    wcag: "1.4.4"
+
+  # --- Usabilità ------------------------------------------------------------------------
+
+  - id: U1
+    nome: risorse_mancanti
+    categoria: usabilita
+    descrizione: >
+      Immagini, script, fogli di stile, audio e video che il server non restituisce.
+    metodo: >
+      Risposte 4xx/5xx (eventi di risposta di Playwright) dal caricamento in poi, comprese
+      quelle degli iframe; in ogni stato solo quelle nuove. Elenco degli URL nel dettaglio.
+    larghezze: base
+    unita: numero
+    soglia: "== 0"
+
+  - id: U2
+    nome: errori_script
+    categoria: usabilita
+    descrizione: >
+      Errori JavaScript: possono voler dire funzioni che non vanno (solo un'indicazione).
+    metodo: >
+      Eccezioni non gestite (pageerror) e messaggi di errore della console, esclusi quelli
+      delle risorse non caricate (sono in U1); in ogni stato solo quelli nuovi.
+    larghezze: base
+    unita: numero
+    soglia: "== 0"

@@ -56,7 +56,8 @@ def get_engine(name: str, **options) -> Engine:
 
         return AxeEngine(**options)
     if name == "reflow":
-        from a11y_pipeline.engines.reflow import ReflowEngine
-
-        return ReflowEngine(**options)
-    raise ValueError(f"Motore sconosciuto: {name!r}. Disponibili: axe, reflow")
+        raise ValueError(
+            "il motore reflow non c'è più: il criterio 1.4.10 lo controlla la misura R1 a 320 px. "
+            "Usa --reflow (aggiunge la larghezza 320) oppure --larghezze"
+        )
+    raise ValueError(f"Motore sconosciuto: {name!r}. Disponibili: axe")

@@ -54,7 +54,7 @@ def summarize(findings: list[Finding], covered: set[str] | None = None) -> list[
     """Stato di ciascuno dei 55 criteri. I contenuti di terzi sono contati a parte.
 
     ``covered``: criteri controllati davvero dai motori usati. Un criterio di fascia 1 che
-    nessun motore copre (per esempio 1.4.10 senza ``--reflow``) resta "verifica manuale
+    nessun motore copre (per esempio 1.4.10 senza la larghezza 320) resta "verifica manuale
     necessaria" invece di "nessun errore rilevato". Con ``None`` vale la sola fascia.
     """
     own = [f for f in unique(findings) if not f.third_party]
@@ -151,6 +151,9 @@ def build_report(
             "failed": sum(1 for f in unique(r.findings) if f.outcome is Outcome.FAILED and not f.third_party),
             "cant_tell": sum(1 for f in unique(r.findings) if f.outcome is Outcome.CANT_TELL and not f.third_party),
             **(r.response.to_dict() if r.response else dict.fromkeys(ResponseInfo.FIELDS)),
+            # Misure (§6) e impronta del modello (§7): nel report.json anche fuori dalla catena.
+            "measures": [m.to_dict() for m in r.measures],
+            "fingerprint": r.fingerprint,
         }
         if exploration is not None:
             entry["exploration"] = [s.to_dict() for s in r.steps]

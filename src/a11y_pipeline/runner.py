@@ -11,11 +11,13 @@ from playwright.sync_api import Page
 
 from a11y_pipeline.browser import BrowserSession, NotHtml, PageNotOpened
 from a11y_pipeline.engines import Engine
-from a11y_pipeline.models import PageResult
+from a11y_pipeline.fingerprint import take_fingerprint
+from a11y_pipeline.measures import runs_at
+from a11y_pipeline.models import Finding, PageResult
 from a11y_pipeline.widths import Width, WidthPlan, width_for
 
 if TYPE_CHECKING:
-    from a11y_pipeline.measures import Measure
+    from a11y_pipeline.measures import Measure, MeasureSpec
 
 # Uno scenario riceve la pagina e una funzione check(etichetta) da chiamare
 # ogni volta che la pagina si trova in uno stato da controllare.
@@ -55,11 +57,19 @@ def _resizes(engine: Engine) -> bool:
     return getattr(engine, "resizes_page", False)
 
 
+def page_hooks(measures: Sequence["Measure"]) -> list[Callable[[Page], None]]:
+    """Funzioni da chiamare su ogni pagina nuova, prima del caricamento (ascoltatori delle misure)."""
+    return [m.attach for m in measures if hasattr(m, "attach")]
+
+
+Planned = Sequence[tuple["Measure", list["MeasureSpec"]]]  # misura e definizioni da eseguire adesso
+
+
 def _run(
     page: Page,
     url: str,
     engines: Sequence[Engine],
-    measures: Sequence["Measure"],
+    measures: Planned,
     state: str,
     width: Width | None,
     result: PageResult,
@@ -73,13 +83,17 @@ def _run(
         pop = getattr(engine, "pop_warnings", None)
         if pop:
             result.warnings.extend(f"[{tag}] {w}" for w in pop())
-    for measure in measures:
+    for measure, specs in measures:
         try:
-            result.measures.extend(measure.run(page, url, width, state))
+            produced = measure.run(page, url, width, state, specs)
         except Exception as exc:  # una misura che fallisce non ferma le altre
-            result.measures.append(
-                measure.spec.not_measurable(page_url=url, larghezza=width.name, stato=state, motivo=_first_line(exc))
-            )
+            motivo = _first_line(exc)
+            produced = [s.not_measurable(page_url=url, larghezza=width.name, stato=state, motivo=motivo) for s in specs]
+        for item in produced:
+            if isinstance(item, Finding):  # la misura è anche un controllo WCAG a questa larghezza
+                result.findings.append(item if item.width or width is None else replace(item, width=width.name))
+            else:
+                result.measures.append(item)
 
 
 def scan_state(
@@ -94,18 +108,23 @@ def scan_state(
     """Controlla la pagina nello stato attuale, alla larghezza di base, e aggiunge i risultati.
 
     I motori WCAG girano se la larghezza di base è tra quelle dei motori (i motori che cambiano
-    da soli la dimensione della finestra, come il Reflow, girano sempre). Le misure "una volta"
-    solo nel primo stato.
+    da soli la dimensione della finestra girano sempre). Le misure "una volta" solo nel primo
+    stato, insieme all'impronta del modello (§7).
     """
     first = not result.states
     result.states.append(state)
+    if first:
+        try:
+            result.fingerprint = take_fingerprint(page)
+        except Exception as exc:
+            result.warnings.append(f"[{state}] impronta del modello non calcolata: {_first_line(exc)}")
     if plan is None:
         _run(page, url, engines, (), state, None, result, state)
         return
     base = plan.base
     run_engines = engines if plan.runs_engines(base) else [e for e in engines if _resizes(e)]
-    run_measures = [m for m in measures if m.spec.applies_to(base, base) and (first or not m.spec.once)]
-    _run(page, url, run_engines, run_measures, state, base, result, state)
+    planned = [(m, specs) for m in measures if (specs := runs_at(m, base, base, first))]
+    _run(page, url, run_engines, planned, state, base, result, state)
 
 
 def check_other_widths(
@@ -125,17 +144,17 @@ def check_other_widths(
     """
     for width in plan.others():
         run_engines = [e for e in engines if not _resizes(e)] if plan.runs_engines(width) else []
-        run_measures = [m for m in measures if m.spec.applies_to(width, plan.base)]
-        if not run_engines and not run_measures:
+        planned = [(m, specs) for m in measures if (specs := runs_at(m, width, plan.base, True))]
+        if not run_engines and not planned:
             continue
         try:
-            page = session.open(url, init_script, viewport=width.size)
+            page = session.open(url, init_script, viewport=width.size, setup=page_hooks(measures))
         except Exception as exc:
             result.warnings.append(f"[{width.name}] pagina non aperta a questa larghezza: {_first_line(exc)}")
             continue
         try:
             page.evaluate(_SCROLL_TOP_JS)
-            _run(page, url, run_engines, run_measures, INITIAL_STATE, width, result, f"{INITIAL_STATE}, {width.name}")
+            _run(page, url, run_engines, planned, INITIAL_STATE, width, result, f"{INITIAL_STATE}, {width.name}")
             result.widths.append(width.name)
         except Exception as exc:
             result.warnings.append(f"[{width.name}] controllo non completato: {_first_line(exc)}")
@@ -155,7 +174,7 @@ def check_page(
     result = PageResult(url=url)
     # Una pagina che non si apre o va in errore non deve fermare le altre.
     try:
-        page = session.open(url, viewport=plan.base.size)
+        page = session.open(url, viewport=plan.base.size, setup=page_hooks(measures))
     except NotHtml as exc:  # video, audio, PDF, immagini: nessun controllo HTML
         result.non_html = True
         result.response = exc.info

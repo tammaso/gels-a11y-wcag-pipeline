@@ -319,7 +319,8 @@ def test_exploration_is_separate_for_each_object(axe_path, tmp_path, capsys):
         exploration = detail["esplorazione"]
         assert exploration["pagine_controllate"] == 1 and exploration["limiti"]["pagine"] == 1
         assert exploration["pagine_non_controllate"][0]["motivo"] == "limite di pagine raggiunto"
-        assert detail["pagine"][0]["larghezze"] == ["1280", "320"]  # anche esplorando, le altre larghezze
+        # Anche esplorando, le altre larghezze: tutte, perché R1, R2 e R3 si misurano a ognuna.
+        assert detail["pagine"][0]["larghezze"] == ["1280", "320", "375", "768", "1024", "1920", "812h"]
         assert "comandi" in detail["pagine"][0]
     with (out / "riepilogo.csv").open(encoding="utf-8", newline="") as handle:
         assert [r["esito_ingresso"] for r in csv.DictReader(handle)] == [OK, OK]

@@ -231,7 +231,7 @@ def object_detail(obj: ObjectResult, excel: ExcelInput) -> dict:
         "errore": main.error if main else "URL non analizzato",
         "durata_s": round(obj.durata_s, 1),
         # Per i file non HTML e le pagine che non si aprono: null, non zero (non sono stati analizzati).
-        "impronta": None,  # punto 3 del §9
+        "impronta": main.fingerprint if main else None,  # della prima pagina, nello stato iniziale
         "confronto_serie": {"classificazione": NON_CONFRONTATO} if obj.analysed_html else None,  # punto 4 del §9
         "wcag_conteggi": wcag_counts(groups) if obj.analysed_html else None,
         "misure": [m.to_dict() for r in obj.results for m in r.measures],

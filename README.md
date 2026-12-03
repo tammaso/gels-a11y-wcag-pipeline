@@ -47,7 +47,8 @@ Se un motore segnala qualcosa su un criterio, lo stato diventa **errori rilevati
 Un criterio di fascia 1 risulta "nessun errore rilevato" solo se uno dei motori usati lo
 controlla davvero. Con il solo axe-core due criteri restano "verifica manuale necessaria":
 1.3.4 Orientation (la regola axe è sperimentale, si attiva con
-`--enable-rule css-orientation-lock`) e 1.4.10 Reflow (si controlla con `--reflow`).
+`--enable-rule css-orientation-lock`) e 1.4.10 Reflow (si controlla alla larghezza 320: con un
+file Excel c'è sempre, altrimenti si aggiunge con `--reflow`).
 
 ## Installazione
 
@@ -187,35 +188,32 @@ visto tutto (vedi "Limiti noti").
 
 ### Controllo a 320 px (Reflow, criterio 1.4.10)
 
-Con `--reflow` ogni stato controllato viene misurato anche a **320×256 px**, l'equivalente di
-uno zoom al 400% su uno schermo 1280×1024, il riferimento del criterio. Funziona anche con
-`--esplora`, `--scenario` e più indirizzi.
+Nessuna regola di axe-core misura il Reflow: lo fa la misura **R1** (vedi "Misure di
+responsività e usabilità") alla larghezza `320`, cioè **320×640 px** (`docs/catena.md`, §4). La
+pagina si riapre già stretta, perché molti script leggono la larghezza solo all'avvio. Con un
+file Excel la larghezza 320 c'è sempre; con gli altri ingressi la aggiunge `--reflow`:
 
 ```bash
 a11y-check https://www.esempio.it/demo/index.html --reflow
-a11y-check https://www.esempio.it/demo/index.html --esplora --reflow
+a11y-check https://www.esempio.it/demo/index.html --larghezze 1280,320   # anche axe a 320
 ```
 
-Nessuna regola di axe-core misura il Reflow: lo fa il motore `reflow` di questo progetto
-(`engines/reflow.py`). Stringe la finestra, misura la pagina e poi la rimette com'era.
-
-| Cosa trova | Esito |
+| Cosa trova a 320 px | Esito |
 |---|---|
-| la pagina scorre in orizzontale: elementi che escono dallo schermo | **errore** |
-| la pagina scorre per un'immagine, una carta, un video, una tabella o un iframe troppo largo | **da verificare**: il criterio esclude i contenuti che hanno bisogno di due dimensioni |
-| un componente scorre in orizzontale al suo interno (tabella, linea del tempo...) | **da verificare**, per lo stesso motivo |
+| la pagina scorre in orizzontale: elementi che la allargano | **errore** |
+| la pagina scorre per un'immagine, una carta, un video, una tabella, un iframe o una linea del tempo | **da verificare**: il criterio esclude i contenuti che hanno bisogno di due dimensioni |
 | la pagina non scorre ma un elemento esce dal bordo e resta tagliato | **da verificare**: una parte del contenuto potrebbe non essere raggiungibile |
 
-Per ogni elemento il report indica la posizione e la larghezza a 320 px, per trovare la causa.
-Gli elementi fissi (`position: fixed`) e quelli tagliati dal loro contenitore non contano.
-Il motore misura soltanto: sovrapposizioni, testi tagliati e leggibilità a 320 px vanno
-guardati a mano. Per far controllare ad axe-core anche la versione stretta della pagina
-(contrasti, etichette, dimensione dei comandi) si aggiunge `--larghezze 1280,320` (con un file
-Excel è già così).
+Gli errori compaiono nel report con il motore `misure`. Per ogni elemento il report indica la
+posizione e la larghezza a 320 px, per trovare la causa. Sotto i 2 px di differenza non è
+scorrimento (arrotondamenti). Gli elementi fissi (`position: fixed`) e quelli tagliati dal loro
+contenitore non contano. I componenti che scorrono al loro interno (tabelle, linee del tempo,
+caroselli) non sono errori: li conta la misura R2.
 
-Con `--esplora`, se il cambio di larghezza modifica la pagina (per esempio un menu che si chiude
-quando la finestra si stringe), l'esplorazione riapre lo stato prima di provare il comando
-successivo.
+A 320 px si controlla lo stato iniziale; gli stati aperti con `--esplora` o con uno scenario si
+controllano alla larghezza di base. Per esplorare direttamente a 320 px:
+`--viewport 320x640 --esplora`. Il controllo misura soltanto: sovrapposizioni, testi tagliati e
+leggibilità a 320 px vanno guardati a mano.
 
 ### Più larghezze in un lancio
 
@@ -248,8 +246,36 @@ a11y-check oggetti.xlsx --larghezze 320,1280 --larghezze-axe 320,375,1280
   `--viewport`, come prima.
 - Nei risultati ogni errore riporta le larghezze a cui compare.
 
-Il controllo `--reflow` resta quello descritto sopra (320×256 px, ogni stato, finestra
-ristretta senza ricaricare).
+### Misure di responsività e usabilità
+
+Oltre agli errori WCAG la consolle misura come si comporta la pagina alle varie larghezze
+(`docs/catena.md`, §6). Una misura non è un errore WCAG: è un'indicazione per il restyling, con
+esito `ok`, `oltre_soglia`, `da_verificare` o `non_misurabile` (con il motivo).
+
+| id | misura | dove | esito |
+|---|---|---|---|
+| R1 | `scorrimento_orizzontale_pagina`: di quanti px la pagina è più larga della finestra | ogni larghezza | `ok` fino a 2 px; a 320 è anche il controllo del criterio 1.4.10 |
+| R2 | `scorrimenti_interni`: componenti che scorrono in orizzontale al loro interno, classificati in tabelle, componenti orizzontali (timeline, carousel, slider, swiper, slick, map, mappa) e non classificati | ogni larghezza | `ok` se sono tutti classificati, altrimenti `da_verificare` |
+| R3 | `elementi_fuori_schermo`: elementi visibili tagliati dal bordo della finestra | ogni larghezza | `ok` se nessuno, altrimenti `da_verificare` |
+| R10 | `meta_viewport`: assente, larghezza fissa, zoom bloccato (collegato a 1.4.4) | una volta, alla base | `ok` con `width=device-width` e zoom libero |
+| U1 | `risorse_mancanti`: immagini, script, fogli di stile, audio e video con risposta 4xx/5xx | alla base, in ogni stato | `ok` se nessuna |
+| U2 | `errori_script`: eccezioni JavaScript e messaggi di errore della console | alla base, in ogni stato | `ok` se nessuno (solo un'indicazione) |
+
+Definizioni e soglie stanno in `src/a11y_pipeline/data/misure.yaml`: si cambiano senza toccare
+il codice. U1 e U2 riportano in ogni stato solo le risorse e gli errori nuovi. Le misure
+finiscono in `misure.csv` e nel dettaglio degli oggetti; fuori dalla catena, in `report.json`
+(`measures` di ogni pagina). Il report HTML non le mostra.
+
+### Impronta del modello
+
+Ogni oggetto HTML riceve un'impronta del modello con cui è costruito (`docs/catena.md`, §7),
+che servirà a riconoscere gli oggetti della stessa serie: fogli di stile e script dello stesso
+sito (solo il percorso, senza numeri di versione né hash nei nomi; quelli nella cartella della
+pagina relativi, come `./css/stile.css`), librerie con la versione (jQuery 1.8.3...), generatore
+(`meta name="generator"` o i segni di Articulate, iSpring, Adobe Animate, H5P...), struttura
+(coppie genitore>figlio fino a 6 livelli sotto body) e due hash per il confronto rapido. Si
+calcola nello stato iniziale, alla larghezza di base: nel dettaglio degli oggetti è `impronta`,
+in `report.json` è `fingerprint`.
 
 Altre opzioni: `a11y-check --help`.
 
@@ -274,9 +300,8 @@ un lancio):
 | `report.html` | il report per il controllo a occhio (si toglie con `--no-html`) |
 
 Le righe con lo stesso URL hanno un dettaglio solo, quello della prima riga (`uguale_a`). I CSV
-sono in UTF-8 con la virgola come separatore. Le misure di responsività e usabilità e il
-confronto con le serie arrivano con i punti successivi del §9: per ora `misure.csv` ha solo
-l'intestazione e `classificazione` vale `non_confrontato`. La struttura è indicata da
+sono in UTF-8 con la virgola come separatore. Il confronto con le serie arriva con il punto 4
+del §9: per ora `classificazione` vale `non_confrontato`. La struttura è indicata da
 `schema_version`, che aumenta a ogni modifica.
 
 Gli esiti usano il vocabolario W3C [EARL](https://www.w3.org/TR/EARL10-Schema/):
@@ -333,10 +358,12 @@ src/a11y_pipeline/
   widths.py         larghezze della finestra provate in un lancio (--larghezze)
   measures.py       formato, soglie e catalogo delle misure di responsività e usabilità
   data/misure.yaml  definizioni e soglie delle misure
+  responsive.py     misure R1, R2, R3 (e criterio 1.4.10 a 320 px) e R10
+  usability.py      misure U1 e U2, dagli eventi della pagina
+  fingerprint.py    impronta del modello (risorse, librerie, generatore, struttura)
   output.py         uscita di un lancio da Excel: lancio.json, riepilogo.csv, misure.csv, oggetti/
   explore.py        esplorazione automatica di pagine e stati (--esplora)
   engines/axe.py    axe-core iniettato nella pagina e in ogni iframe (runPartial/finishRun)
-  engines/reflow.py misura a 320×256 px dello scorrimento orizzontale (1.4.10, --reflow)
   models.py         formato comune dei risultati (esiti EARL)
   catalog.py        55 criteri, fasce e clausole EN 301 549
   data/catalog.yaml catalogo
@@ -351,10 +378,20 @@ docs/catena.md      la catena di analisi e restyling di cui la consolle è il pr
 
 Un motore è una classe con `name`, `version` e `scan(page, page_url, state) -> list[Finding]`
 (vedi `engines/__init__.py`). Con `covered_criteria()` dichiara quali criteri controlla: senza,
-il report non può dire "nessun errore rilevato" sui criteri che solo lui copre. Un esempio
-completo e piccolo è `engines/reflow.py`. Il candidato naturale è
-[IBM Equal Access](https://github.com/IBMa/equal-access) (Apache-2.0), che come axe si inietta
-nella pagina; poi va registrato in `get_engine()`.
+il report non può dire "nessun errore rilevato" sui criteri che solo lui copre. Il candidato
+naturale è [IBM Equal Access](https://github.com/IBMa/equal-access) (Apache-2.0), che come axe
+si inietta nella pagina; poi va registrato in `get_engine()`.
+
+### Aggiungere una misura
+
+1. La definizione (nome, categoria, larghezze, unità, soglia, criterio WCAG collegato) va in
+   `data/misure.yaml`.
+2. Il modo di misurare è una classe registrata con `@register("ID")` (vedi `responsive.py` e
+   `usability.py`), con `run(page, page_url, width, state, specs)` che restituisce i risultati
+   (`spec.result(...)`). Una classe può eseguire più misure che guardano gli stessi elementi.
+   Se deve ascoltare gli eventi fin dal caricamento, ha anche `attach(page)`.
+3. Una pagina di prova in `tests/fixtures/pages/` con almeno un caso che la fa scattare e uno
+   che non la fa scattare (`docs/catena.md`, §8).
 
 ### Aggiornare axe-core
 
@@ -378,9 +415,12 @@ nella pagina; poi va registrato in `get_engine()`.
   `tests/act/known_differences.yaml`): per esempio pulsanti con icone da font a legature.
 - `target-size` (2.5.8) è l'unica regola axe per i criteri nuovi di WCAG 2.2: si può
   disattivare con `--disable-rule target-size`.
-- Il controllo a 320 px (`--reflow`) misura il documento principale, non il contenuto degli
-  iframe, e non verifica i contenuti che scorrono in orizzontale per natura (per esempio il testo
-  verticale), per i quali il criterio usa un'altezza di 256 px.
+- Le misure di responsività, il controllo del Reflow e l'impronta guardano il documento
+  principale, non il contenuto degli iframe. Il Reflow non verifica i contenuti che scorrono in
+  orizzontale per natura (per esempio il testo verticale), per i quali il criterio usa
+  un'altezza di 256 px.
+- U1 e U2 si misurano solo alla larghezza di base: le risorse caricate solo dalle versioni
+  strette della pagina non vengono controllate.
 
 ## Licenze e attribuzioni
 

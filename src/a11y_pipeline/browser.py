@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from types import TracebackType
+from typing import Callable, Sequence
 
 from playwright.sync_api import Browser, BrowserContext, Page, Playwright, Response, sync_playwright
 
@@ -147,12 +148,20 @@ class BrowserSession:
             self._probes[url] = info
         return self._probes[url]
 
-    def open(self, url: str, init_script: str | None = None, viewport: tuple[int, int] | None = None) -> Page:
+    def open(
+        self,
+        url: str,
+        init_script: str | None = None,
+        viewport: tuple[int, int] | None = None,
+        setup: Sequence[Callable[[Page], None]] = (),
+    ) -> Page:
         """Apre la pagina, attende il caricamento e chiude banner/popup indicati nelle opzioni.
 
         ``init_script`` viene eseguito in ogni documento della pagina prima dei suoi script.
         ``viewport``: dimensione della finestra già al caricamento (per default quella delle
         opzioni), perché molti script leggono la larghezza solo all'avvio.
+        ``setup``: funzioni chiamate sulla pagina nuova prima del caricamento (per esempio per
+        ascoltare risposte ed errori di script fin dall'inizio).
         Solleva ``NotHtml`` per i file che non sono pagine HTML e ``PageNotOpened`` se la pagina
         non si apre o risponde con un errore HTTP. La risposta principale resta in ``last_response``.
         """
@@ -165,6 +174,8 @@ class BrowserSession:
         page = self._context.new_page()
         if viewport is not None and tuple(viewport) != tuple(self.options.viewport):
             page.set_viewport_size({"width": viewport[0], "height": viewport[1]})
+        for hook in setup:
+            hook(page)
         if init_script:
             page.add_init_script(init_script)
         navigations: list[Response] = []  # risposte del documento principale, anche se diventa un download

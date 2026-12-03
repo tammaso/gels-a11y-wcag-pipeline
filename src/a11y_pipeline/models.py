@@ -130,3 +130,4 @@ class PageResult:
     categoria: str | None = None
     widths: list[str] = field(default_factory=list)  # larghezze a cui è stata controllata (prima la base)
     measures: list["Measurement"] = field(default_factory=list)
+    fingerprint: dict | None = None  # impronta del modello (docs/catena.md, §7), nel primo stato

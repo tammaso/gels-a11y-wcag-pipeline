@@ -222,7 +222,7 @@ def site(tmp_path):
 
 @pytest.mark.browser
 def test_launch_writes_the_output_folder(axe_path, site, tmp_path, capsys, monkeypatch):
-    # Una misura di prova, al posto di quelle che arriveranno con il punto 3.
+    # Una misura di prova al posto di quelle vere (provate in test_responsive e test_usability).
     monkeypatch.setattr(cli, "active_measures", lambda: [WindowWidth(SPEC)])
     path = make_xlsx(tmp_path / "Mappatura prova.xlsx", [
         ("Apri", "Schede", f"{site}/larghezze.html"),
@@ -273,6 +273,10 @@ def test_launch_writes_the_output_folder(axe_path, site, tmp_path, capsys, monke
     [image] = [g for g in detail["wcag"] if g["rule_id"] == "image-alt"]
     assert (image["selettore"], image["larghezze"], image["stati"]) == ("#solo-stretta", ["320"], ["iniziale"])
     assert detail["pagine"][0]["larghezze"] == ["1280", "320", "375"]  # 768 e oltre: niente da eseguire
+    fingerprint = detail["impronta"]  # della pagina, nello stato iniziale (§7)
+    assert set(fingerprint) == {"risorse", "librerie", "generatore", "struttura", "hash_risorse", "hash_struttura"}
+    assert fingerprint["struttura"] and len(fingerprint["hash_struttura"]) == 16
+    assert json.loads((out / "oggetti" / "Oggetti_4.json").read_text("utf-8"))["impronta"] is None  # il video
 
     measures = read_csv(out / "misure.csv")
     assert {(m["input_id"], m["larghezza"], m["valore"]) for m in measures} == {

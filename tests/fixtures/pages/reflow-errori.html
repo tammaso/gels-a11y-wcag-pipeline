@@ -12,6 +12,10 @@
   <div id="largo" style="width: 900px">Un blocco di testo a larghezza fissa esce dallo schermo.</div>
   <!-- Da verificare: un'immagine larga può essere contenuto bidimensionale (una carta). -->
   <img id="cartina" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="700" height="40" alt="Cartina">
+  <!-- Da verificare: involucro con un solo figlio bidimensionale (un disegno). -->
+  <div id="involucro-carta" style="width: 650px"><svg width="650" height="20" role="img" aria-label="Carta"><rect width="650" height="20" fill="#ccc"/></svg></div>
+  <!-- Errore: un blocco con una carta e del testo non è contenuto bidimensionale. -->
+  <div id="con-carta" style="width: 600px"><div class="mappa">Carta</div><p>Testo che dovrebbe andare a capo.</p></div>
   <!-- Tagliato dal suo contenitore: non allarga la pagina. -->
   <div style="overflow: hidden; width: 200px"><div id="tagliato-dentro" style="width: 800px">Testo tagliato dal contenitore.</div></div>
   <!-- Elemento fisso: non allarga la pagina. -->

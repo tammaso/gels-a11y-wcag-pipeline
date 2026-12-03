@@ -31,7 +31,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from a11y_pipeline.browser import NotHtml
 from a11y_pipeline.models import ExplorationStep, PageResult, StepOutcome
-from a11y_pipeline.runner import INITIAL_STATE, check_other_widths, default_plan, scan_state
+from a11y_pipeline.runner import INITIAL_STATE, check_other_widths, default_plan, page_hooks, scan_state
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -706,7 +706,7 @@ class _Explorer:
         self._close()
         init_script = self._init_script()
         self.opened_at = time.monotonic()
-        self.page = self.session.open(url, init_script, viewport=self.plan.base.size)
+        self.page = self.session.open(url, init_script, viewport=self.plan.base.size, setup=page_hooks(self.measures))
         try:
             snapshot = self.page.evaluate(_STORAGE_SNAPSHOT_JS)
         except Exception:  # documento non HTML, pagina che cambia indirizzo...
@@ -739,7 +739,7 @@ class _Explorer:
     def _scan(self, result: PageResult, state: str) -> bool:
         """Controlla lo stato attuale. Restituisce False se dopo il controllo la pagina è cambiata.
 
-        Succede con i motori che cambiano la dimensione della finestra (``--reflow``): un menu
+        Succede con i motori che cambiano la dimensione della finestra (``resizes_page``): un menu
         che si chiude quando la finestra si stringe, per esempio. Il comando successivo allora
         riapre la pagina e ripete i clic invece di partire da uno stato sbagliato.
         """
