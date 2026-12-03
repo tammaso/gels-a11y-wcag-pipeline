@@ -83,6 +83,31 @@ class ExplorationStep:
         return {"path": self.path, "outcome": self.outcome.value, "detail": self.detail}
 
 
+@dataclass(frozen=True)
+class ResponseInfo:
+    """Risposta principale di un indirizzo: dopo eventuali reindirizzamenti."""
+
+    final_url: str
+    http_status: int | None = None
+    content_type: str | None = None  # solo il tipo, senza parametri (es. "text/html")
+    size_bytes: int | None = None
+
+    FIELDS = ("final_url", "http_status", "content_type", "dimensione_byte")  # chiavi di to_dict()
+
+    @property
+    def is_html(self) -> bool:
+        """Senza Content-Type (file locali) la pagina si considera HTML."""
+        return self.content_type is None or self.content_type in ("text/html", "application/xhtml+xml")
+
+    def to_dict(self) -> dict:
+        return {
+            "final_url": self.final_url,
+            "http_status": self.http_status,
+            "content_type": self.content_type,
+            "dimensione_byte": self.size_bytes,
+        }
+
+
 @dataclass
 class PageResult:
     """Risultato del controllo di una pagina (tutti gli stati e tutti i frame)."""
@@ -93,3 +118,8 @@ class PageResult:
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
     steps: list[ExplorationStep] = field(default_factory=list)  # solo con l'esplorazione automatica
+    response: ResponseInfo | None = None
+    unreachable: bool = False  # la pagina non si è aperta (rete, HTTP 4xx/5xx)
+    non_html: bool = False  # video, audio, PDF, immagini...: nessun controllo HTML
+    input_ids: list[str] = field(default_factory=list)  # righe del file Excel a cui appartiene
+    categoria: str | None = None

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from a11y_pipeline import __version__
 from a11y_pipeline.catalog import FUTURE_REFERENCE, LEGAL_REFERENCE, Criterion, load_catalog, sort_key
-from a11y_pipeline.models import Finding, Outcome, PageResult, ScStatus
+from a11y_pipeline.models import Finding, Outcome, PageResult, ResponseInfo, ScStatus
 
 DISCLAIMER = (
     "Il controllo automatico rileva solo una parte delle non conformità. "
@@ -98,10 +98,16 @@ def blocking_findings(findings: list[Finding], fail_on: str) -> list[Finding]:
     return blocking
 
 
-def build_report(results: list[PageResult], engines: list[dict], exploration: dict | None = None) -> dict:
+def build_report(
+    results: list[PageResult],
+    engines: list[dict],
+    exploration: dict | None = None,
+    ingresso: dict | None = None,
+) -> dict:
     """``engines``: nome, versione, opzioni e, se noti, criteri coperti (``criteria``) di ogni motore.
 
     ``exploration``: riepilogo dell'esplorazione automatica (ambito, limiti, pagine non controllate).
+    ``ingresso``: con un file Excel, foglio, colonne e righe con il loro esito (``excel.ExcelInput.to_dict``).
     """
     catalog = load_catalog()
     findings = [f for r in results for f in r.findings]
@@ -124,11 +130,15 @@ def build_report(results: list[PageResult], engines: list[dict], exploration: di
     def page_entry(r: PageResult) -> dict:
         entry = {
             "url": r.url,
+            "input_ids": r.input_ids,
+            "categoria": r.categoria,
             "states": r.states,
             "error": r.error,
+            "non_html": r.non_html,
             "warnings": r.warnings,
             "failed": sum(1 for f in unique(r.findings) if f.outcome is Outcome.FAILED and not f.third_party),
             "cant_tell": sum(1 for f in unique(r.findings) if f.outcome is Outcome.CANT_TELL and not f.third_party),
+            **(r.response.to_dict() if r.response else dict.fromkeys(ResponseInfo.FIELDS)),
         }
         if exploration is not None:
             entry["exploration"] = [s.to_dict() for s in r.steps]
@@ -148,6 +158,8 @@ def build_report(results: list[PageResult], engines: list[dict], exploration: di
     }
     if exploration is not None:
         report["exploration"] = exploration
+    if ingresso is not None:
+        report["ingresso"] = ingresso
     return report
 
 
@@ -209,17 +221,30 @@ def render_html(report: dict) -> str:
         f'Riferimento di legge: {escape(report["legal_reference"])}.</p>',
         f'<p class="note">{escape(report["disclaimer"])}</p>',
         '<h2 id="sintesi">Sintesi</h2><ul class="cards">',
-        f'<li><strong>{len(report["pages"])}</strong> pagine controllate</li>',
+        f'<li><strong>{sum(1 for p in report["pages"] if not p["error"] and not p.get("non_html"))}</strong> '
+        "pagine controllate</li>",
         f"<li><strong>{own_failed}</strong> errori rilevati</li>",
         f"<li><strong>{own_review}</strong> elementi da verificare</li>",
         f'<li><strong>{status_counts.get(ScStatus.ERRORS.value, 0)}</strong> criteri con errori</li>',
         "</ul>",
     ]
 
+    if report.get("ingresso"):
+        out += _render_input(report["ingresso"])
+
     failed_pages = [p for p in report["pages"] if p["error"]]
     if failed_pages:
         out.append('<h2 id="non-aperte">Pagine non controllate</h2><ul>')
         out += [f'<li>{escape(p["url"])}: {escape(p["error"])}</li>' for p in failed_pages]
+        out.append("</ul>")
+
+    non_html = [p for p in report["pages"] if p.get("non_html")]
+    if non_html:
+        out.append(
+            '<h2 id="non-html">File non HTML</h2><p>Video, audio, PDF e immagini: nessun controllo HTML, '
+            "da analizzare a parte.</p><ul>"
+        )
+        out += [f"<li>{escape(p['url'])}: {escape(_file_description(p))}</li>" for p in non_html]
         out.append("</ul>")
 
     if report.get("exploration"):
@@ -250,6 +275,16 @@ def render_html(report: dict) -> str:
     for page in report["pages"]:
         items = by_page.get(page["url"], [])
         out.append(f'<h3>{escape(page["url"])}</h3>')
+        if page.get("input_ids"):
+            rows = ", ".join(page["input_ids"])
+            category = f' · categoria: {escape(page["categoria"])}' if page.get("categoria") else ""
+            out.append(f"<p>Righe del file Excel: {escape(rows)}{category}</p>")
+        if page.get("non_html"):
+            out.append(f"<p>File non HTML ({escape(_file_description(page))}): nessun controllo HTML.</p>")
+            continue
+        if page["error"]:
+            out.append(f'<p class="note">Pagina non controllata: {escape(page["error"])}</p>')
+            continue
         for warning in page.get("warnings", []):
             out.append(f'<p class="note">Avviso: {escape(warning)}</p>')
         if page.get("exploration"):
@@ -285,6 +320,60 @@ def render_html(report: dict) -> str:
     return "\n".join(out)
 
 
+def _file_description(page: dict) -> str:
+    parts = [page.get("content_type") or "tipo sconosciuto"]
+    if page.get("dimensione_byte") is not None:
+        parts.append(f'{page["dimensione_byte"] / 1_000_000:.1f} MB'.replace(".", ","))
+    if page.get("http_status") is not None:
+        parts.append(f'HTTP {page["http_status"]}')
+    return ", ".join(parts)
+
+
+_INPUT_OUTCOMES = {
+    "url_assente": "senza URL",
+    "url_non_valido": "URL non valido (non http/https)",
+    "non_raggiungibile": "non raggiungibile",
+    "non_html": "file non HTML",
+    "errore": "errore durante l'analisi",
+}
+
+
+def _render_input(ingresso: dict) -> list[str]:
+    rows = ingresso["righe"]
+    counts = Counter(r["esito_ingresso"] for r in rows)
+    repeated = sum(1 for r in rows if r["uguale_a"])
+    out = [
+        '<h2 id="ingresso">File Excel</h2>',
+        f'<p><code>{escape(ingresso["file"])}</code>, foglio <strong>{escape(ingresso["foglio"])}</strong>: '
+        f'{len(rows)} righe (intestazione alla riga {ingresso["riga_intestazione"]}, colonne '
+        f'"{escape(ingresso["colonna_url"])}" e "{escape(ingresso["colonna_categoria"])}"). '
+        f'Analizzate: {counts.get("ok", 0)}; URL ripetuti, analizzati una volta sola: {repeated}.</p>',
+    ]
+    problems = [r for r in rows if r["esito_ingresso"] != "ok"]
+    if problems:
+        out.append(
+            "<table><caption>Righe con un problema di ingresso</caption><thead><tr><th scope='col'>Riga</th>"
+            "<th scope='col'>URL</th><th scope='col'>Categoria</th><th scope='col'>Esito</th>"
+            "<th scope='col'>Dettaglio</th></tr></thead><tbody>"
+        )
+        for r in problems:
+            if r["esito_ingresso"] == "non_html":
+                detail = _file_description(r)
+            else:
+                detail = r["errore"] or ""
+            out.append(
+                f'<tr><th scope="row">{escape(r["input_id"])}</th><td>{escape(r["url"])}</td>'
+                f'<td>{escape(r["categoria"])}</td>'
+                f'<td>{escape(_INPUT_OUTCOMES.get(r["esito_ingresso"], r["esito_ingresso"]))}</td>'
+                f"<td>{escape(detail)}</td></tr>"
+            )
+        out.append("</tbody></table>")
+    if ingresso["righe_ignorate"]:
+        ignored = ", ".join(str(n) for n in ingresso["righe_ignorate"])
+        out.append(f"<p>Righe senza URL né categoria, ignorate: {escape(ignored)}.</p>")
+    return out
+
+
 _LIMIT_NAMES = {"pagine": "numero di pagine", "stati": "numero di stati", "azioni": "numero di comandi"}
 
 
@@ -293,8 +382,8 @@ def _render_exploration(exp: dict) -> list[str]:
     out = [
         '<h2 id="esplorazione">Esplorazione automatica</h2>',
         f'<p>Stati controllati: <strong>{exp["states_checked"]}</strong> · comandi provati: '
-        f'<strong>{exp["actions_tried"]}</strong> · limiti: {limits["max_pages"]} pagine, '
-        f'{limits["max_states"]} stati, {limits["max_actions"]} comandi, '
+        f'<strong>{exp["actions_tried"]}</strong> · limiti{" per ogni oggetto" if exp.get("per_object") else ""}: '
+        f'{limits["max_pages"]} pagine, {limits["max_states"]} stati, {limits["max_actions"]} comandi, '
         f'profondità {limits["max_depth"]} clic.</p>',
         "<p>Ambito: " + ", ".join(f"<code>{escape(s)}</code>" for s in exp["scope"]) + "</p>",
     ]

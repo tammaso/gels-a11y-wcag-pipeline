@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
 from pathlib import Path
 
 from a11y_pipeline import __version__
 from a11y_pipeline.browser import BrowserOptions, BrowserSession, parse_viewport
 from a11y_pipeline.catalog import sort_key
 from a11y_pipeline.engines import get_engine
-from a11y_pipeline.explore import ExploreConfig, explore_site
+from a11y_pipeline.excel import ExcelInputError, is_excel, read_excel
+from a11y_pipeline.explore import ExploreConfig, explore_site, merge_summaries
+from a11y_pipeline.models import PageResult
 from a11y_pipeline.report import blocking_findings, build_report, write_html, write_json
-from a11y_pipeline.runner import check_pages, default_scenario, load_scenario
+from a11y_pipeline.runner import check_page, check_pages, default_scenario, load_scenario
 from a11y_pipeline.sources import resolve_targets
 
 
@@ -27,7 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "targets",
         nargs="+",
-        help="URL, sitemap (.xml), file o cartella HTML, oppure elenco .txt/.csv",
+        help="file Excel (.xlsx) con URL e categoria, URL, sitemap (.xml), file o cartella HTML, oppure elenco .txt/.csv",
     )
     parser.add_argument("-o", "--out-dir", default="a11y-report", help="cartella dei report (default: a11y-report)")
     parser.add_argument("--engine", action="append", default=None, help="motore da usare (default: axe)")
@@ -74,13 +77,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
 
+    excel = parser.add_argument_group(
+        "ingresso da Excel",
+        "Un file .xlsx con una riga per oggetto: URL e categoria. Le colonne si riconoscono "
+        "dall'intestazione (URL: url, link, collegamento, indirizzo; categoria: categoria, "
+        "tipo_oggetto, tipo). Ogni oggetto è identificato da foglio e riga (es. \"SS1 Arte!93\").",
+    )
+    excel.add_argument("--foglio", metavar="NOME", help="foglio da leggere (default: il primo)")
+    excel.add_argument("--colonna-url", metavar="INTESTAZIONE", help="intestazione della colonna con gli URL")
+    excel.add_argument("--colonna-categoria", metavar="INTESTAZIONE", help="intestazione della colonna con la categoria")
+
     explore = parser.add_argument_group(
         "esplorazione automatica",
         "Con --esplora non serve elencare pagine e stati: la pipeline segue i collegamenti "
         "dell'ambito e prova i comandi di ogni pagina (pulsanti, menu, finestre...). "
         "Non invia moduli e non clicca comandi come esci, elimina, acquista, invia.",
     )
-    explore.add_argument("--esplora", action="store_true", help="esplora il sito a partire dagli indirizzi indicati")
+    explore.add_argument(
+        "--esplora",
+        action="store_true",
+        help="esplora il sito a partire dagli indirizzi indicati (con un file Excel, ogni oggetto a sé)",
+    )
     explore.add_argument(
         "--ambito",
         action="append",
@@ -88,9 +105,21 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="PREFISSO",
         help="esplora solo gli indirizzi che iniziano così (default: la cartella di ogni indirizzo); ripetibile",
     )
-    explore.add_argument("--max-pagine", type=int, default=30, help="pagine al massimo (default: 30)")
-    explore.add_argument("--max-stati", type=int, default=150, help="stati controllati al massimo, in tutto (default: 150)")
-    explore.add_argument("--max-azioni", type=int, default=300, help="comandi provati al massimo, in tutto (default: 300)")
+    explore.add_argument(
+        "--max-pagine", type=int, default=30, help="pagine al massimo (default: 30; con un file Excel, per oggetto)"
+    )
+    explore.add_argument(
+        "--max-stati",
+        type=int,
+        default=150,
+        help="stati controllati al massimo, in tutto (default: 150; con un file Excel, per oggetto)",
+    )
+    explore.add_argument(
+        "--max-azioni",
+        type=int,
+        default=300,
+        help="comandi provati al massimo, in tutto (default: 300; con un file Excel, per oggetto)",
+    )
     explore.add_argument(
         "--profondita",
         type=int,
@@ -116,10 +145,33 @@ def main(argv: list[str] | None = None) -> int:
         if getattr(args, option) < 1:
             parser.error(f"--{option.replace('_', '-')} deve essere almeno 1")
 
-    urls = resolve_targets(args.targets)
-    if not urls:
-        print("Nessuna pagina da controllare.", file=sys.stderr)
-        return 2
+    excel = None
+    if any(is_excel(t) for t in args.targets):
+        if len(args.targets) > 1:
+            print("Un file Excel va indicato da solo, senza altri indirizzi o file.", file=sys.stderr)
+            return 2
+        try:
+            excel = read_excel(args.targets[0], args.foglio, args.colonna_url, args.colonna_categoria)
+        except (ExcelInputError, FileNotFoundError) as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        targets = excel.targets()
+        urls = [t.url for t in targets]
+        print(
+            f'File Excel: foglio "{excel.foglio}", intestazione alla riga {excel.header_row}, '
+            f"{len(excel.rows)} righe, {len(urls)} indirizzi da analizzare.",
+            file=sys.stderr,
+        )
+        if not excel.rows:
+            print("Nessuna riga con un oggetto da analizzare.", file=sys.stderr)
+            return 2
+    else:
+        if args.foglio or args.colonna_url or args.colonna_categoria:
+            parser.error("--foglio, --colonna-url e --colonna-categoria valgono solo con un file Excel")
+        urls = resolve_targets(args.targets)
+        if not urls:
+            print("Nessuna pagina da controllare.", file=sys.stderr)
+            return 2
 
     engine_names = list(dict.fromkeys(args.engine or ["axe"]))
     if args.reflow and "reflow" not in engine_names:
@@ -143,21 +195,46 @@ def main(argv: list[str] | None = None) -> int:
     def progress(index: int, total: int, url: str) -> None:
         print(f"[{index}/{total}] {url}", file=sys.stderr)
 
+    def log(message: str) -> None:
+        print(message, file=sys.stderr)
+
     summary = None
+    results: list[PageResult] = []
+    analysed: dict[str, PageResult] = {}  # con un file Excel: URL -> risultato della pagina iniziale
+    config = ExploreConfig(
+        scope=args.ambito,
+        max_pages=args.max_pagine,
+        max_states=args.max_stati,
+        max_actions=args.max_azioni,
+        max_depth=args.profondita,
+        exclude_selectors=args.non_cliccare,
+    )
     with BrowserSession(options) as session:
-        if args.esplora:
-            config = ExploreConfig(
-                scope=args.ambito,
-                max_pages=args.max_pagine,
-                max_states=args.max_stati,
-                max_actions=args.max_azioni,
-                max_depth=args.profondita,
-                exclude_selectors=args.non_cliccare,
-            )
+        if excel is not None:
+            # Ogni oggetto si analizza (ed esplora) a sé: i risultati restano riconducibili alle righe.
+            summaries = []
+            for index, target in enumerate(targets, start=1):
+                log(f"[oggetto {index}/{len(targets)}] {', '.join(target.input_ids)} · {target.url}")
+                if args.esplora:
+                    try:
+                        found, object_summary = explore_site(session, [target.url], engines, config, log)
+                    except ValueError as exc:
+                        print(exc, file=sys.stderr)
+                        return 2
+                    summaries.append(object_summary)
+                else:
+                    found = [check_page(session, target.url, engines, scenario)]
+                for result in found:
+                    result.input_ids = list(target.input_ids)
+                    result.categoria = target.categoria
+                if found:
+                    analysed[target.url] = found[0]
+                results.extend(found)
+            if args.esplora:
+                summary = merge_summaries(summaries, config)
+        elif args.esplora:
             try:
-                results, summary = explore_site(
-                    session, urls, engines, config, lambda message: print(message, file=sys.stderr)
-                )
+                results, summary = explore_site(session, urls, engines, config, log)
             except ValueError as exc:
                 print(exc, file=sys.stderr)
                 return 2
@@ -170,7 +247,8 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(e, "covered_criteria"):
             info["criteria"] = sorted(e.covered_criteria(), key=sort_key)
         engines_info.append(info)
-    report = build_report(results, engines_info, summary.to_dict() if summary else None)
+    ingresso = excel.to_dict(analysed) if excel is not None else None
+    report = build_report(results, engines_info, summary.to_dict() if summary else None, ingresso)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     write_json(report, out_dir / "report.json")
@@ -178,9 +256,18 @@ def main(argv: list[str] | None = None) -> int:
 
     blocking = blocking_findings([f for r in results for f in r.findings], args.fail_on)
     page_errors = [r for r in results if r.error]
+    non_html = [r for r in results if r.non_html]
     criteria_with_errors = sorted({f.sc for f in blocking})
+    if ingresso is not None:
+        outcomes = Counter(row["esito_ingresso"] for row in ingresso["righe"])
+        repeated = sum(1 for row in ingresso["righe"] if row["uguale_a"])
+        print(
+            f"\nRighe del file Excel: {len(ingresso['righe'])} · "
+            + " · ".join(f"{name}: {count}" for name, count in outcomes.most_common())
+            + f" · URL ripetuti: {repeated}"
+        )
     print(
-        f"\nPagine: {len(results)} (non aperte: {len(page_errors)}) · "
+        f"\nPagine: {len(results)} (non aperte: {len(page_errors)}, file non HTML: {len(non_html)}) · "
         f"errori bloccanti: {len(blocking)} · criteri con errori: {', '.join(criteria_with_errors) or 'nessuno'}"
     )
     if summary:

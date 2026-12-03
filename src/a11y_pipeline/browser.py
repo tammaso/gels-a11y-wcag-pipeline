@@ -2,10 +2,60 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import TracebackType
 
-from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, Playwright, Response, sync_playwright
+
+from a11y_pipeline.models import ResponseInfo
+
+PROBE_TIMEOUT_MS = 15_000
+
+
+class PageNotOpened(Exception):
+    """La pagina non si apre: errore di rete, tempo scaduto o risposta HTTP 4xx/5xx."""
+
+    def __init__(self, message: str, info: ResponseInfo | None = None) -> None:
+        super().__init__(message)
+        self.info = info
+
+
+class NotHtml(Exception):
+    """L'indirizzo è un file che non è una pagina HTML (video, audio, PDF, immagine...)."""
+
+    def __init__(self, info: ResponseInfo) -> None:
+        super().__init__(f"file non HTML ({info.content_type or 'tipo sconosciuto'})")
+        self.info = info
+
+
+def _mime(headers: dict[str, str]) -> str | None:
+    value = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    return value or None
+
+
+def _int(value: str | None) -> int | None:
+    try:
+        return int(value) if value is not None else None
+    except ValueError:
+        return None
+
+
+def _response_info(response: Response | None, final_url: str) -> ResponseInfo:
+    if response is None:  # file locale o pagina già aperta
+        return ResponseInfo(final_url=final_url)
+    headers = response.headers
+    info = ResponseInfo(
+        final_url=final_url,
+        http_status=response.status,
+        content_type=_mime(headers),
+        size_bytes=_int(headers.get("content-length")),
+    )
+    if info.is_html:  # solo per le pagine: il corpo di un video in riproduzione non finisce mai di arrivare
+        try:
+            info = replace(info, size_bytes=len(response.body()))
+        except Exception:  # corpo non disponibile (reindirizzamento...)
+            pass
+    return info
 
 
 @dataclass
@@ -32,6 +82,8 @@ class BrowserSession:
         self._pw: Playwright | None = None
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
+        self._probes: dict[str, ResponseInfo | None] = {}
+        self.last_response: ResponseInfo | None = None  # risposta principale dell'ultima pagina aperta
 
     def __enter__(self) -> "BrowserSession":
         self._pw = sync_playwright().start()
@@ -66,16 +118,81 @@ class BrowserSession:
         assert self._context is not None, "Usare BrowserSession come context manager"
         return self._context.new_page()
 
+    def probe(self, url: str) -> ResponseInfo | None:
+        """Richiesta HEAD (una volta per indirizzo): tipo di contenuto, stato e dimensione.
+
+        Serve a riconoscere i file non HTML senza aprirli nel browser (un video può pesare
+        centinaia di MB, un PDF fa partire un download). None se il server non risponde alla
+        richiesta HEAD o se l'indirizzo non è http(s): decide allora la risposta del browser.
+        """
+        assert self._context is not None, "Usare BrowserSession come context manager"
+        if not url.startswith(("http://", "https://")):
+            return None
+        if url not in self._probes:
+            info = None
+            try:
+                response = self._context.request.head(url, timeout=PROBE_TIMEOUT_MS)
+                try:
+                    if response.status < 400:
+                        info = ResponseInfo(
+                            final_url=response.url,
+                            http_status=response.status,
+                            content_type=_mime(response.headers),
+                            size_bytes=_int(response.headers.get("content-length")),
+                        )
+                finally:
+                    response.dispose()
+            except Exception:
+                info = None
+            self._probes[url] = info
+        return self._probes[url]
+
     def open(self, url: str, init_script: str | None = None) -> Page:
         """Apre la pagina, attende il caricamento e chiude banner/popup indicati nelle opzioni.
 
         ``init_script`` viene eseguito in ogni documento della pagina prima dei suoi script.
+        Solleva ``NotHtml`` per i file che non sono pagine HTML e ``PageNotOpened`` se la pagina
+        non si apre o risponde con un errore HTTP. La risposta principale resta in ``last_response``.
         """
         assert self._context is not None, "Usare BrowserSession come context manager"
+        self.last_response = None
+        probe = self.probe(url)
+        if probe is not None and not probe.is_html:
+            self.last_response = probe
+            raise NotHtml(probe)
         page = self._context.new_page()
         if init_script:
             page.add_init_script(init_script)
-        page.goto(url, wait_until="load")
+        navigations: list[Response] = []  # risposte del documento principale, anche se diventa un download
+
+        def on_response(r: Response) -> None:
+            try:
+                if r.request.is_navigation_request() and r.frame == page.main_frame:
+                    navigations.append(r)
+            except Exception:
+                pass
+
+        page.on("response", on_response)
+        try:
+            response = page.goto(url, wait_until="load")
+            page.remove_listener("response", on_response)
+        except Exception as exc:
+            final = navigations[-1] if navigations else None
+            info = _response_info(final, final.url) if final else probe
+            page.close()
+            if info is not None and not info.is_html:  # il server ha mandato un file da scaricare
+                self.last_response = info
+                raise NotHtml(info) from exc
+            self.last_response = info
+            raise PageNotOpened((str(exc).splitlines() or [type(exc).__name__])[0][:300], info) from exc
+        info = _response_info(response, page.url)
+        self.last_response = info
+        if not info.is_html:
+            page.close()
+            raise NotHtml(info)
+        if info.http_status is not None and info.http_status >= 400:
+            page.close()
+            raise PageNotOpened(f"risposta HTTP {info.http_status}", info)
         if self.options.settle_ms:
             page.wait_for_timeout(self.options.settle_ms)
         for selector in self.options.clicks:

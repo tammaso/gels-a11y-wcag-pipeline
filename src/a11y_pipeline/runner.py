@@ -8,7 +8,7 @@ from typing import Callable
 
 from playwright.sync_api import Page
 
-from a11y_pipeline.browser import BrowserSession
+from a11y_pipeline.browser import BrowserSession, NotHtml, PageNotOpened
 from a11y_pipeline.engines import Engine
 from a11y_pipeline.models import PageResult
 
@@ -53,19 +53,30 @@ def check_page(
     scenario: Scenario = default_scenario,
 ) -> PageResult:
     result = PageResult(url=url)
-    page = None
+    # Una pagina che non si apre o va in errore non deve fermare le altre.
     try:
         page = session.open(url)
+    except NotHtml as exc:  # video, audio, PDF, immagini: nessun controllo HTML
+        result.non_html = True
+        result.response = exc.info
+        return result
+    except Exception as exc:
+        result.unreachable = True
+        result.response = getattr(exc, "info", None)
+        detail = str(exc) if isinstance(exc, PageNotOpened) else f"{type(exc).__name__}: {exc}"
+        result.error = f"pagina non raggiungibile: {detail}"
+        return result
+    result.response = session.last_response
+    try:
 
         def check(state: str) -> None:
             scan_state(page, url, engines, state, result)
 
         scenario(page, check)
-    except Exception as exc:  # una pagina che non si apre non deve fermare le altre
+    except Exception as exc:
         result.error = f"{type(exc).__name__}: {exc}"
     finally:
-        if page is not None:
-            page.close()
+        page.close()
     return result
 
 

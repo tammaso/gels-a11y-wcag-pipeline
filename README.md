@@ -87,6 +87,49 @@ a11y-check https://piattaforma.esempio.it/area-riservata --storage-state storage
 Il file `storage-state.json` contiene la sessione di login: non va mai messo nella repository
 (è già escluso da `.gitignore`).
 
+### Ingresso da Excel
+
+L'ingresso principale della catena di analisi (`docs/catena.md`, §3) è un file Excel con una
+riga per oggetto: l'URL e la categoria.
+
+```bash
+a11y-check oggetti.xlsx
+a11y-check oggetti.xlsx --foglio "SS1 Arte" --colonna-url "Link" --colonna-categoria "Tipo"
+a11y-check oggetti.xlsx --esplora
+```
+
+- **Foglio:** quello indicato con `--foglio`, altrimenti il primo. I fogli di servizio della
+  catena (`template_verificati`) non si leggono mai.
+- **Colonne:** si riconoscono dall'intestazione, senza distinguere maiuscole, minuscole, spazi e
+  trattini bassi. URL: `url`, `link`, `collegamento`, `indirizzo`. Categoria: `categoria`,
+  `tipo_oggetto`, `tipo oggetto`, `tipo`. L'intestazione può stare in una qualunque delle prime
+  10 righe. Se una delle due colonne manca, la consolle si ferma (codice di uscita 2) e dice
+  quale.
+- **Identificativo:** ogni oggetto è identificato da foglio e riga di Excel
+  (`input_id`, per esempio `SS1 Arte!93`), riportato nei risultati.
+- **Celle:** se la cella ha un collegamento ipertestuale (anche con la formula `HYPERLINK`),
+  l'URL è la destinazione, non il testo mostrato. Le formule valgono per il loro risultato.
+- **Righe:** le righe vuote si ignorano. Le righe senza URL ma con la categoria restano nel report
+  con esito `url_assente`, gli URL non http(s) con `url_non_valido`. Le righe nascoste o filtrate
+  si analizzano comunque. Lo stesso URL in più righe si analizza una volta sola.
+- **Un oggetto alla volta:** ogni URL si analizza a sé. Con `--esplora` ogni oggetto ha il suo
+  ambito e i suoi limiti (`--max-pagine`, `--max-stati`, `--max-azioni` valgono per oggetto).
+- Il file Excel non viene mai modificato. Va indicato da solo, senza altri indirizzi.
+
+Nel report c'è una sezione "File Excel" con le righe che hanno un problema (senza URL, URL non
+valido, non raggiungibile, file non HTML, errore); `report.json` ha in `ingresso` tutte le
+righe, con esito, stato HTTP, tipo di contenuto e dimensione.
+
+### File non HTML e pagine che non si aprono
+
+Per ogni indirizzo la consolle chiede prima al server il tipo di contenuto (richiesta HEAD).
+Video, audio, PDF, immagini e gli altri file che non sono pagine HTML non vengono aperti né
+controllati: il report riporta tipo, stato HTTP e dimensione, perché vanno analizzati a parte.
+Se il server non risponde alla richiesta HEAD, decide la risposta del browser.
+
+Una pagina che risponde con un errore HTTP (4xx o 5xx) non viene controllata: risulta "non
+raggiungibile", come quelle che non si aprono per un errore di rete, e non ferma le altre.
+
 ### Esplorazione automatica
 
 Con `--esplora` non serve elencare pagine e stati: la pipeline li trova da sola.
@@ -130,8 +173,9 @@ contenuto restano "non cliccabili".
 dall'ambito e chiude le finestre che si aprono. Altri elementi da non toccare si indicano con
 `--non-cliccare SELETTORE` (selettore CSS, ripetibile).
 
-**Limiti** (in tutto): `--max-pagine` (30), `--max-stati` (150), `--max-azioni` (300 comandi
-provati). Se l'esplorazione si ferma per un limite, il report lo dice.
+**Limiti** (in tutto; con un file Excel, per ogni oggetto): `--max-pagine` (30), `--max-stati`
+(150), `--max-azioni` (300 comandi provati). Se l'esplorazione si ferma per un limite, il report
+lo dice.
 
 **Copertura.** Il report ha una sezione "Esplorazione automatica" con l'ambito, le pagine trovate
 ma non controllate, i documenti non HTML collegati (PDF, Word...) da controllare a parte e i
@@ -191,7 +235,7 @@ origini (video incorporati, contenuti di terzi) sono segnati come `third_party` 
 |---|---|
 | 0 | nessun errore bloccante |
 | 1 | errori bloccanti trovati |
-| 2 | nessuna pagina da controllare, oppure almeno una pagina non si è aperta |
+| 2 | nessuna pagina da controllare, file Excel senza le colonne richieste, oppure almeno una pagina non si è aperta |
 
 Cosa è "bloccante" si sceglie con `--fail-on`:
 `errori` (default: ogni errore sui contenuti propri), `errori-obbligatori` (solo i criteri
@@ -228,6 +272,7 @@ regressione ACT ogni lunedì o su richiesta.
 ```
 src/a11y_pipeline/
   cli.py            riga di comando (a11y-check)
+  excel.py          ingresso da file Excel: oggetti con URL, categoria e input_id
   sources.py        da URL, file, cartelle, elenchi e sitemap all'elenco di pagine
   browser.py        Playwright: apertura pagine, viewport, login, banner
   runner.py         pagine × stati × motori; caricamento degli scenari
@@ -239,7 +284,9 @@ src/a11y_pipeline/
   data/catalog.yaml catalogo
   report.py         riepilogo per criterio, report JSON e HTML
 tests/              unit test, test con browser, regressione ACT
+  fixtures/oggetti.xlsx   Excel di prova (si rigenera con fixtures/crea_oggetti_xlsx.py)
 examples/           esempio di scenario
+docs/catena.md      la catena di analisi e restyling di cui la consolle è il primo anello
 ```
 
 ### Aggiungere un motore

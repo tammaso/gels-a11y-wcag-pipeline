@@ -29,6 +29,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Callable
 from urllib.parse import urlsplit, urlunsplit
 
+from a11y_pipeline.browser import NotHtml
 from a11y_pipeline.models import ExplorationStep, PageResult, StepOutcome
 from a11y_pipeline.runner import INITIAL_STATE, scan_state
 
@@ -381,6 +382,7 @@ class ExplorationSummary:
     pages_not_checked: list[dict] = field(default_factory=list)
     non_html_links: list[str] = field(default_factory=list)
     external_links: list[str] = field(default_factory=list)
+    per_object: bool = False  # True: ogni oggetto esplorato a sé, con i propri limiti (ingresso da Excel)
 
     def reach(self, limit: str) -> None:
         if limit not in self.limit_reached:
@@ -388,6 +390,24 @@ class ExplorationSummary:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def merge_summaries(summaries: list[ExplorationSummary], config: ExploreConfig) -> ExplorationSummary:
+    """Riepilogo unico delle esplorazioni dei singoli oggetti (i limiti valgono per oggetto)."""
+    merged = ExplorationSummary(scope=[], limits=config.limits(), per_object=True)
+    for s in summaries:
+        for limit in s.limit_reached:
+            merged.reach(limit)
+        merged.pages_checked += s.pages_checked
+        merged.states_checked += s.states_checked
+        merged.actions_tried += s.actions_tried
+        merged.pages_not_checked.extend(s.pages_not_checked)
+        for name in ("scope", "non_html_links", "external_links"):
+            items = getattr(merged, name)
+            for item in getattr(s, name):
+                if item not in items:
+                    items.append(item)
+    return merged
 
 
 def explore_site(
@@ -482,7 +502,9 @@ class _Explorer:
                     self.progress(f"[pagina {self.summary.pages_checked}] {url}")
                 result = self.explore_page(url)
                 results.append(result)
-                if self.progress and not result.error:
+                if self.progress and result.non_html:
+                    self.progress(f"    file non HTML ({result.response.content_type}): nessun controllo")
+                elif self.progress and not result.error:
                     self.progress(f"    stati controllati: {len(result.states)} · comandi: {len(result.steps)}")
         finally:
             self._close()
@@ -513,6 +535,19 @@ class _Explorer:
         self.click_at.clear()
         try:
             self._open(url)
+        except NotHtml as exc:  # riconosciuto dal tipo di contenuto, non dall'estensione
+            result.non_html = True
+            result.response = exc.info
+            if url not in self.summary.non_html_links:
+                self.summary.non_html_links.append(url)
+            return result
+        except Exception as exc:
+            result.unreachable = True
+            result.response = getattr(exc, "info", None)
+            result.error = f"pagina non raggiungibile: {_first_line(exc)}"
+            return result
+        result.response = self.session.last_response
+        try:
             self.known.add(normalize_url(self.page.url) or url)  # eventuale reindirizzamento
             kept = self._scan(result, INITIAL_STATE)
             actions = self._triage(self._candidates(), url, result, [])
