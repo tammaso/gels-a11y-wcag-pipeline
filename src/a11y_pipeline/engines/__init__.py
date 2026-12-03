@@ -25,6 +25,14 @@ class Engine(Protocol):
         """Controlla la pagina nello stato attuale, in tutti i suoi frame."""
         ...
 
+    # Facoltativi:
+    #   covered_criteria() -> set[str]  criteri che il motore controlla davvero; senza
+    #                                   nessun motore che lo copre, un criterio di fascia 1
+    #                                   resta "verifica manuale necessaria" nel report
+    #   pop_warnings() -> list[str]     avvisi da riportare nel report
+    #   run_options() -> dict           opzioni da riportare nel report
+    #   resizes_page = True             il motore cambia la dimensione della finestra
+
 
 def origin(url: str) -> str | None:
     """Origine (schema + host) di un URL; None per about:blank/about:srcdoc."""
@@ -47,4 +55,8 @@ def get_engine(name: str, **options) -> Engine:
         from a11y_pipeline.engines.axe import AxeEngine
 
         return AxeEngine(**options)
-    raise ValueError(f"Motore sconosciuto: {name!r}. Disponibili: axe")
+    if name == "reflow":
+        from a11y_pipeline.engines.reflow import ReflowEngine
+
+        return ReflowEngine(**options)
+    raise ValueError(f"Motore sconosciuto: {name!r}. Disponibili: axe, reflow")

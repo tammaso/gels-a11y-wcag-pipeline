@@ -47,8 +47,13 @@ class CriterionSummary:
         }
 
 
-def summarize(findings: list[Finding]) -> list[CriterionSummary]:
-    """Stato di ciascuno dei 55 criteri. I contenuti di terzi sono contati a parte."""
+def summarize(findings: list[Finding], covered: set[str] | None = None) -> list[CriterionSummary]:
+    """Stato di ciascuno dei 55 criteri. I contenuti di terzi sono contati a parte.
+
+    ``covered``: criteri controllati davvero dai motori usati. Un criterio di fascia 1 che
+    nessun motore copre (per esempio 1.4.10 senza ``--reflow``) resta "verifica manuale
+    necessaria" invece di "nessun errore rilevato". Con ``None`` vale la sola fascia.
+    """
     own = [f for f in unique(findings) if not f.third_party]
     failed = Counter(f.sc for f in own if f.outcome is Outcome.FAILED)
     cant_tell = Counter(f.sc for f in own if f.outcome is Outcome.CANT_TELL)
@@ -59,8 +64,10 @@ def summarize(findings: list[Finding]) -> list[CriterionSummary]:
             status = ScStatus.ERRORS
         elif cant_tell[sc]:
             status = ScStatus.TO_REVIEW
-        elif criterion.tier == 1:
+        elif criterion.tier == 1 and (covered is None or sc in covered):
             status = ScStatus.NO_ERRORS
+        elif criterion.tier == 1:
+            status = ScStatus.MANUAL_CHECK
         elif criterion.tier == 2:
             status = ScStatus.MANUAL_CHECK
         else:
@@ -92,7 +99,10 @@ def blocking_findings(findings: list[Finding], fail_on: str) -> list[Finding]:
 
 
 def build_report(results: list[PageResult], engines: list[dict], exploration: dict | None = None) -> dict:
-    """``exploration``: riepilogo dell'esplorazione automatica (ambito, limiti, pagine non controllate)."""
+    """``engines``: nome, versione, opzioni e, se noti, criteri coperti (``criteria``) di ogni motore.
+
+    ``exploration``: riepilogo dell'esplorazione automatica (ambito, limiti, pagine non controllate).
+    """
     catalog = load_catalog()
     findings = [f for r in results for f in r.findings]
     deduped = unique(findings)
@@ -133,12 +143,18 @@ def build_report(results: list[PageResult], engines: list[dict], exploration: di
         "disclaimer": DISCLAIMER,
         "engines": engines,
         "pages": [page_entry(r) for r in results],
-        "criteria": [s.to_dict() for s in summarize(findings)],
+        "criteria": [s.to_dict() for s in summarize(findings, _covered(engines))],
         "findings": [enrich(f) for f in sorted(deduped, key=lambda f: (f.page_url, sort_key(f.sc), f.rule_id))],
     }
     if exploration is not None:
         report["exploration"] = exploration
     return report
+
+
+def _covered(engines: list[dict]) -> set[str] | None:
+    """Criteri coperti dai motori; None se nessun motore lo dichiara (report di versioni precedenti)."""
+    declared = [e["criteria"] for e in engines if "criteria" in e]
+    return set().union(*declared) if declared else None
 
 
 def write_json(report: dict, path: Path) -> None:

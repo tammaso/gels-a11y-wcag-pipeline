@@ -37,12 +37,17 @@ Il catalogo (`src/a11y_pipeline/data/catalog.yaml`) classifica i 55 criteri in b
 
 | Fascia | Criteri | Significato | Stato nel report se non ci sono rilevazioni |
 |---|---|---|---|
-| 1 | 15 | regole ACT implementate in modo coerente da strumenti automatici (solo alcuni aspetti del criterio) | nessun errore rilevato |
+| 1 | 15 | regole ACT implementate in modo coerente da strumenti automatici (solo alcuni aspetti del criterio) | nessun errore rilevato, se uno dei motori usati controlla il criterio; altrimenti verifica manuale necessaria |
 | 2 | 16 | regole ACT che richiedono giudizio umano o euristiche | verifica manuale necessaria |
 | 3 | 24 | nessuna regola ACT | non verificabile in automatico |
 
 Se un motore segnala qualcosa su un criterio, lo stato diventa **errori rilevati** o
 **da verificare**, qualunque sia la fascia.
+
+Un criterio di fascia 1 risulta "nessun errore rilevato" solo se uno dei motori usati lo
+controlla davvero. Con il solo axe-core due criteri restano "verifica manuale necessaria":
+1.3.4 Orientation (la regola axe è sperimentale, si attiva con
+`--enable-rule css-orientation-lock`) e 1.4.10 Reflow (si controlla con `--reflow`).
 
 ## Installazione
 
@@ -135,6 +140,38 @@ controllato, nessun contenuto nuovo, contenuto già controllato, escluso, non cl
 Serve a sapere dove guardare nella verifica manuale: l'esplorazione non può garantire di aver
 visto tutto (vedi "Limiti noti").
 
+### Controllo a 320 px (Reflow, criterio 1.4.10)
+
+Con `--reflow` ogni stato controllato viene misurato anche a **320×256 px**, l'equivalente di
+uno zoom al 400% su uno schermo 1280×1024, il riferimento del criterio. Funziona anche con
+`--esplora`, `--scenario` e più indirizzi.
+
+```bash
+a11y-check https://www.esempio.it/demo/index.html --reflow
+a11y-check https://www.esempio.it/demo/index.html --esplora --reflow
+```
+
+Nessuna regola di axe-core misura il Reflow: lo fa il motore `reflow` di questo progetto
+(`engines/reflow.py`). Stringe la finestra, misura la pagina e poi la rimette com'era.
+
+| Cosa trova | Esito |
+|---|---|
+| la pagina scorre in orizzontale: elementi che escono dallo schermo | **errore** |
+| la pagina scorre per un'immagine, una carta, un video, una tabella o un iframe troppo largo | **da verificare**: il criterio esclude i contenuti che hanno bisogno di due dimensioni |
+| un componente scorre in orizzontale al suo interno (tabella, linea del tempo...) | **da verificare**, per lo stesso motivo |
+| la pagina non scorre ma un elemento esce dal bordo e resta tagliato | **da verificare**: una parte del contenuto potrebbe non essere raggiungibile |
+
+Per ogni elemento il report indica la posizione e la larghezza a 320 px, per trovare la causa.
+Gli elementi fissi (`position: fixed`) e quelli tagliati dal loro contenitore non contano.
+Il motore misura soltanto: sovrapposizioni, testi tagliati e leggibilità a 320 px vanno
+guardati a mano. Per far controllare ad axe-core anche la versione stretta della pagina
+(contrasti, etichette, dimensione dei comandi) si lancia un secondo controllo con
+`--viewport 320x640`.
+
+Con `--esplora`, se il cambio di larghezza modifica la pagina (per esempio un menu che si chiude
+quando la finestra si stringe), l'esplorazione riapre lo stato prima di provare il comando
+successivo.
+
 Altre opzioni: `a11y-check --help`.
 
 ### Risultati
@@ -196,6 +233,7 @@ src/a11y_pipeline/
   runner.py         pagine × stati × motori; caricamento degli scenari
   explore.py        esplorazione automatica di pagine e stati (--esplora)
   engines/axe.py    axe-core iniettato nella pagina e in ogni iframe (runPartial/finishRun)
+  engines/reflow.py misura a 320×256 px dello scorrimento orizzontale (1.4.10, --reflow)
   models.py         formato comune dei risultati (esiti EARL)
   catalog.py        55 criteri, fasce e clausole EN 301 549
   data/catalog.yaml catalogo
@@ -207,7 +245,9 @@ examples/           esempio di scenario
 ### Aggiungere un motore
 
 Un motore è una classe con `name`, `version` e `scan(page, page_url, state) -> list[Finding]`
-(vedi `engines/__init__.py`). Il candidato naturale è
+(vedi `engines/__init__.py`). Con `covered_criteria()` dichiara quali criteri controlla: senza,
+il report non può dire "nessun errore rilevato" sui criteri che solo lui copre. Un esempio
+completo e piccolo è `engines/reflow.py`. Il candidato naturale è
 [IBM Equal Access](https://github.com/IBMa/equal-access) (Apache-2.0), che come axe si inietta
 nella pagina; poi va registrato in `get_engine()`.
 
@@ -233,6 +273,9 @@ nella pagina; poi va registrato in `get_engine()`.
   `tests/act/known_differences.yaml`): per esempio pulsanti con icone da font a legature.
 - `target-size` (2.5.8) è l'unica regola axe per i criteri nuovi di WCAG 2.2: si può
   disattivare con `--disable-rule target-size`.
+- Il controllo a 320 px (`--reflow`) misura il documento principale, non il contenuto degli
+  iframe, e non verifica i contenuti che scorrono in orizzontale per natura (per esempio il testo
+  verticale), per i quali il criterio usa un'altezza di 256 px.
 
 ## Licenze e attribuzioni
 

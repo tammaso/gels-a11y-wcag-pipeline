@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reflow: pagina che si adatta</title>
+<style>
+  img { max-width: 100%; height: auto; }
+  /* Menu laterale fuori dallo schermo finché non si apre: fisso, non allarga la pagina. */
+  #menu-laterale { position: fixed; top: 0; right: 0; width: 280px; transform: translateX(100%); }
+</style>
+</head>
+<body>
+<nav id="menu-laterale" aria-label="Menu"><a href="#">Home</a></nav>
+<main>
+  <h1>Pagina che a 320 px si adatta alla larghezza</h1>
+  <p>Un paragrafo lungo che va a capo da solo quando la finestra è stretta, come deve fare il testo di una pagina accessibile.</p>
+  <img src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="1000" height="200" alt="Immagine che si ridimensiona">
+</main>
+</body>
+</html>

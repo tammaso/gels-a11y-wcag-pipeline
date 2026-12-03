@@ -8,6 +8,7 @@ from pathlib import Path
 
 from a11y_pipeline import __version__
 from a11y_pipeline.browser import BrowserOptions, BrowserSession, parse_viewport
+from a11y_pipeline.catalog import sort_key
 from a11y_pipeline.engines import get_engine
 from a11y_pipeline.explore import ExploreConfig, explore_site
 from a11y_pipeline.report import blocking_findings, build_report, write_html, write_json
@@ -31,6 +32,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-o", "--out-dir", default="a11y-report", help="cartella dei report (default: a11y-report)")
     parser.add_argument("--engine", action="append", default=None, help="motore da usare (default: axe)")
     parser.add_argument("--viewport", default="1280x800", help="dimensione finestra, es. 320x640 (default: 1280x800)")
+    parser.add_argument(
+        "--reflow",
+        action="store_true",
+        help="controlla anche a 320×256 px se la pagina scorre in orizzontale (criterio 1.4.10 Reflow)",
+    )
     parser.add_argument("--browser-channel", default=None, help='es. "chrome" per usare Google Chrome installato')
     parser.add_argument("--headed", action="store_true", help="mostra il browser durante il controllo")
     parser.add_argument("--settle-ms", type=int, default=500, help="attesa dopo il caricamento (default: 500)")
@@ -115,9 +121,14 @@ def main(argv: list[str] | None = None) -> int:
         print("Nessuna pagina da controllare.", file=sys.stderr)
         return 2
 
+    engine_names = list(dict.fromkeys(args.engine or ["axe"]))
+    if args.reflow and "reflow" not in engine_names:
+        engine_names.append("reflow")
     engines = [
-        get_engine(name, enable_rules=args.enable_rule, disable_rules=args.disable_rule)
-        for name in (args.engine or ["axe"])
+        get_engine("reflow", settle_ms=args.settle_ms)
+        if name == "reflow"
+        else get_engine(name, enable_rules=args.enable_rule, disable_rules=args.disable_rule)
+        for name in engine_names
     ]
     scenario = load_scenario(args.scenario) if args.scenario else default_scenario
     options = BrowserOptions(
@@ -153,10 +164,12 @@ def main(argv: list[str] | None = None) -> int:
         else:
             results = check_pages(session, urls, engines, scenario, progress)
 
-    engines_info = [
-        {"name": e.name, "version": e.version, "options": getattr(e, "run_options", lambda: {})()}
-        for e in engines
-    ]
+    engines_info = []
+    for e in engines:
+        info = {"name": e.name, "version": e.version, "options": getattr(e, "run_options", lambda: {})()}
+        if hasattr(e, "covered_criteria"):
+            info["criteria"] = sorted(e.covered_criteria(), key=sort_key)
+        engines_info.append(info)
     report = build_report(results, engines_info, summary.to_dict() if summary else None)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

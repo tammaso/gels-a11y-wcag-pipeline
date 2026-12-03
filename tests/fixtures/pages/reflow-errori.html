@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reflow: pagina che scorre in orizzontale</title>
+</head>
+<body>
+<main>
+  <h1>Pagina che a 320 px scorre in orizzontale</h1>
+  <!-- Errore: testo in un blocco a larghezza fissa. -->
+  <div id="largo" style="width: 900px">Un blocco di testo a larghezza fissa esce dallo schermo.</div>
+  <!-- Da verificare: un'immagine larga può essere contenuto bidimensionale (una carta). -->
+  <img id="cartina" src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width="700" height="40" alt="Cartina">
+  <!-- Tagliato dal suo contenitore: non allarga la pagina. -->
+  <div style="overflow: hidden; width: 200px"><div id="tagliato-dentro" style="width: 800px">Testo tagliato dal contenitore.</div></div>
+  <!-- Elemento fisso: non allarga la pagina. -->
+  <div id="fisso" style="position: fixed; top: 0; left: 0; width: 1500px; height: 1px; background: #ccc"></div>
+  <!-- Da verificare: componente che scorre in orizzontale al suo interno. -->
+  <div id="scorre" style="overflow-x: auto"><p style="white-space: nowrap">Una riga lunghissima che non va mai a capo e costringe a scorrere il componente.</p></div>
+  <!-- I campi di testo che scorrono non contano. -->
+  <label>Note <textarea style="white-space: pre; width: 200px">Una riga lunghissima che non va mai a capo dentro il campo di testo</textarea></label>
+</main>
+</body>
+</html>

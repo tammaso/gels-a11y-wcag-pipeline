@@ -514,14 +514,15 @@ class _Explorer:
         try:
             self._open(url)
             self.known.add(normalize_url(self.page.url) or url)  # eventuale reindirizzamento
-            self._scan(result, INITIAL_STATE)
+            kept = self._scan(result, INITIAL_STATE)
             actions = self._triage(self._candidates(), url, result, [])
         except Exception as exc:  # una pagina che non si apre non deve fermare le altre
             result.error = f"{type(exc).__name__}: {_first_line(exc)}"
             return result
 
         frontier: deque[tuple[list[Candidate], list[Candidate]]] = deque([([], actions)])
-        current: list[Candidate] | None = []  # stato in cui si trova la pagina (clic dal caricamento)
+        # Stato in cui si trova la pagina (clic dal caricamento); None se non è noto.
+        current: list[Candidate] | None = [] if kept else None
         # Nella stessa pagina un comando con lo stesso ruolo e nome si prova una volta sola: per
         # esempio i segnaposti di una mappa che ricompaiono dopo ogni clic su una tappa.
         tried_here: dict[tuple[str, str], str] = {}
@@ -615,7 +616,7 @@ class _Explorer:
             step(StepOutcome.LIMIT, "limite di stati raggiunto")
             return state
         self.checked_changes.add(fingerprint)
-        self._scan(result, label)
+        kept = self._scan(result, label)
         step(StepOutcome.CHECKED)
 
         if len(path) + 1 < self.config.max_depth:
@@ -623,7 +624,7 @@ class _Explorer:
             new_actions = self._triage(fresh, url, result, [*path, cand])
             if new_actions:
                 frontier.append(([*path, cand], new_actions))
-        return state
+        return state if kept else None
 
     def _triage(self, candidates: list[Candidate], url: str, result: PageResult, path: list[Candidate]) -> list[Candidate]:
         """Separa collegamenti (da visitare), comandi da provare e comandi da saltare."""
@@ -681,9 +682,23 @@ class _Explorer:
             if self._click(cand) is None:
                 raise RuntimeError(f"comando non ritrovato ripetendo i clic: {cand.label}")
 
-    def _scan(self, result: PageResult, state: str) -> None:
+    def _scan(self, result: PageResult, state: str) -> bool:
+        """Controlla lo stato attuale. Restituisce False se dopo il controllo la pagina è cambiata.
+
+        Succede con i motori che cambiano la dimensione della finestra (``--reflow``): un menu
+        che si chiude quando la finestra si stringe, per esempio. Il comando successivo allora
+        riapre la pagina e ripete i clic invece di partire da uno stato sbagliato.
+        """
         self.summary.states_checked += 1
+        if not any(getattr(e, "resizes_page", False) for e in self.engines):
+            scan_state(self.page, result.url, self.engines, state, result)
+            return True
+        before = self._tokens()
         scan_state(self.page, result.url, self.engines, state, result)
+        try:
+            return self._tokens() == before
+        except Exception:
+            return False
 
     def _candidates(self) -> list[Candidate]:
         return [Candidate.from_js(d) for d in self.page.evaluate(_CANDIDATES_JS, self.js_config)]
