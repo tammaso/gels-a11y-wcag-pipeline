@@ -1,0 +1,462 @@
+# Misure di responsività, usabilità e tecnologia (docs/catena.md, §5 e §6).
+#
+# Qui stanno le definizioni e le soglie: si cambiano senza toccare il codice.
+# Ogni misura:
+#
+#   id:            R1, U3, T5... (come nel §6)
+#   nome:          nome in minuscolo con i trattini bassi (es. scorrimento_orizzontale_pagina)
+#   categoria:     responsivita | usabilita | tecnologia | modello
+#   descrizione:   cosa dice la misura
+#   metodo:        come si misura
+#   larghezze:     tutte | una_volta | base | elenco di nomi del §4 (es. ["320", "375", "1920"])
+#                  "una_volta": alla larghezza di base, nello stato iniziale
+#                  "base": alla larghezza di base, in ogni stato (anche quelli dell'esplorazione)
+#   unita:         px, %, ms, numero... (facoltativa)
+#   soglia:        "<= 2", ">= 16", "45-90", "== 0" danno da sole ok / oltre_soglia; un testo
+#                  diverso (o nessuna soglia) vuol dire che l'esito lo decide la misura
+#   wcag:          criterio WCAG collegato, se c'è (es. "1.4.10"); non sostituisce l'esito WCAG
+#   errore_wcag_a: larghezze a cui un valore oltre soglia è anche un errore del catalogo WCAG
+#                  (criterio "wcag"), con fonte "wcag" e motore "misure" (es. R1 a "320")
+#
+# Le misure si aggiungono qui insieme alla loro implementazione (punti 3, 5 e 6 del §9): una
+# misura senza implementazione non si esegue.
+
+misure:
+
+  # --- Responsività ---------------------------------------------------------------------
+
+  - id: R1
+    nome: scorrimento_orizzontale_pagina
+    categoria: responsivita
+    descrizione: >
+      Di quanti px la pagina è più larga della finestra: se è oltre soglia, l'utente deve
+      scorrere in orizzontale per leggere.
+    metodo: >
+      max(documentElement.scrollWidth, body.scrollWidth) − documentElement.clientWidth. In
+      "elementi" gli elementi che allargano la pagina, i più sporgenti per primi. A 320 px è
+      anche il controllo WCAG 1.4.10 (Reflow): errore sugli elementi che allargano la pagina,
+      "da verificare" se l'elemento è un contenuto in due dimensioni (immagini, carte, video,
+      tabelle, linee del tempo...) o se la pagina non scorre e il contenuto resta tagliato.
+    larghezze: tutte
+    unita: px
+    soglia: "<= 2"
+    wcag: "1.4.10"
+    errore_wcag_a: ["320"]
+
+  - id: R2
+    nome: scorrimenti_interni
+    categoria: responsivita
+    descrizione: >
+      Componenti che scorrono in orizzontale al loro interno.
+    metodo: >
+      Elementi con overflow-x auto o scroll e scrollWidth > clientWidth + 2; valore = numero.
+      Classificazione: tabella (contiene una table), componente_orizzontale (classe, id o
+      aria-roledescription, del contenitore o di un antenato o discendente, con timeline,
+      carousel, slider, swiper, slick, map, mappa), altrimenti non_classificato.
+    larghezze: tutte
+    unita: numero
+    soglia: "classificati ok; non classificati da verificare"
+
+  - id: R3
+    nome: elementi_fuori_schermo
+    categoria: responsivita
+    descrizione: >
+      Elementi visibili tagliati dal bordo della finestra.
+    metodo: >
+      Elementi visibili (dimensioni > 0, non display:none, visibility:hidden, opacity:0) con
+      right > vw + 2 o left < −2, esclusi quelli dentro un antenato con overflow nascosto o
+      scorrevole; conta solo l'elemento più esterno che esce. Valore = numero degli elementi
+      in parte dentro la finestra; quelli del tutto fuori (di solito menu nascosti a lato o
+      testi per i lettori di schermo) sono contati a parte nel dettaglio.
+    larghezze: tutte
+    unita: numero
+    soglia: "0 ok; altrimenti da verificare"
+
+  - id: R4a
+    nome: corpo_testo
+    categoria: responsivita
+    descrizione: >
+      Dimensione del testo: un testo piccolo si legge male sui telefoni e sulla LIM.
+    metodo: >
+      Dimensione calcolata (font-size) degli elementi visibili con almeno 20 caratteri di testo
+      proprio; valore = mediana pesata sul numero di caratteri. In "dettaglio" il minimo e la
+      quota di caratteri sotto 14 px; in "elementi" quelli sotto 14 px.
+    larghezze: ["320", "375", "1920"]
+    unita: px
+    soglia: ">= 16"
+
+  - id: R4b
+    nome: lunghezza_righe
+    categoria: responsivita
+    descrizione: >
+      Caratteri per riga dei blocchi di testo: righe troppo lunghe (o troppo corte) affaticano
+      la lettura.
+    metodo: >
+      Blocchi visibili con almeno 200 caratteri che non contengono altri blocchi con testo:
+      caratteri per riga ≈ larghezza del contenuto (senza padding) / (dimensione del testo ×
+      0,5); valore = mediana. In "elementi" i blocchi fuori dall'intervallo.
+    larghezze: ["1280", "1920"]
+    unita: caratteri
+    soglia: "45-90"
+
+  - id: R5
+    nome: dimensione_comandi
+    categoria: responsivita
+    descrizione: >
+      Comandi troppo piccoli da toccare o cliccare.
+    metodo: >
+      Elementi interattivi visibili (a con href, button, input, select, [role=button],
+      [onclick] e l'elemento più esterno con cursor:pointer), esclusi quelli dentro un altro
+      comando e i link dentro il testo; per caselle di spunta e pulsanti di opzione conta
+      anche l'etichetta. Valore = numero sotto 24×24 px; in "dettaglio" il numero sotto 44×44
+      (consigliato per il touch). Solo un'indicazione: non calcola l'eccezione di spaziatura
+      del criterio 2.5.8.
+    larghezze: ["320", "375", "768"]
+    unita: numero
+    soglia: "== 0"
+    wcag: "2.5.8"
+
+  - id: R6a
+    nome: immagini_ingrandite
+    categoria: responsivita
+    descrizione: >
+      Immagini rese più grandi della loro dimensione naturale (sgranate) o troppo piccole per
+      gli schermi grandi.
+    metodo: >
+      Immagini visibili e caricate, rese larghe almeno 150 px (si ignorano quelle con un lato
+      naturale sotto 10 px: distanziatori). Rapporto = max(resa/naturale) sui due lati, con i
+      pixel veri dell'immagine scelta da srcset. Valore = numero di immagini con rapporto > 1,3
+      o lato maggiore naturale < 450 px. In "dettaglio" anche quante non sono nitide sugli
+      schermi ad alta densità (rapporto > 0,67, solo indicazione).
+    larghezze: ["375", "1280", "1920"]
+    unita: numero
+    soglia: "== 0"
+
+  - id: R6b
+    nome: immagini_deformate
+    categoria: responsivita
+    descrizione: >
+      Immagini con le proporzioni deformate.
+    metodo: >
+      Immagini visibili e caricate con object-fit fill (il valore predefinito): differenza tra
+      proporzioni rese e naturali, in %; valore = la deformazione più grande.
+    larghezze: tutte
+    unita: "%"
+    soglia: "<= 5"
+
+  - id: R6c
+    nome: media_non_adattivi
+    categoria: responsivita
+    descrizione: >
+      Video, iframe, object, embed e canvas più larghi della finestra.
+    metodo: >
+      Elementi visibili di questi tipi con larghezza > larghezza della finestra + 2 px; valore
+      = numero.
+    larghezze: ["320", "375"]
+    unita: numero
+    soglia: "== 0"
+
+  - id: R7a
+    nome: contenuti_al_passaggio_mouse
+    categoria: responsivita
+    descrizione: >
+      Contenuti che compaiono passando con il mouse: con il touch e sulla LIM il passaggio del
+      mouse non c'è, e con la tastiera possono non comparire (WCAG 1.4.13).
+    metodo: >
+      Regole CSS dei fogli leggibili con :hover seguito da un discendente o da un fratello
+      (combinatore) che cambiano display, visibility, opacity, max-height o transform, se
+      l'elemento e il contenuto esistono nella pagina; elementi visibili con ascoltatori
+      mouseover o mouseenter (CDP DOMDebugger.getEventListeners). Valore = regole ed elementi
+      che non si attivano anche con il focus (stessa regola con :focus, :focus-within o
+      :focus-visible; ascoltatore focus o focusin su un elemento che riceve il focus); in
+      "dettaglio" tutti. In ogni stato solo quelli nuovi.
+    larghezze: ["1280"]
+    unita: numero
+    soglia: "0 ok; altrimenti da verificare"
+    wcag: "1.4.13"
+
+  - id: R7b
+    nome: trascinamenti
+    categoria: responsivita
+    descrizione: >
+      Elementi che si usano trascinando: servono un'alternativa con un solo tocco o clic (WCAG
+      2.5.7).
+    metodo: >
+      Elementi visibili, esclusi i campi dei moduli, con draggable=true o con ascoltatori
+      dragstart, touchstart, oppure pointerdown o mousedown insieme a mousemove o pointermove
+      (sull'elemento o su tutto il documento). In ogni stato solo quelli nuovi.
+    larghezze: ["1280"]
+    unita: numero
+    soglia: "0 ok; altrimenti da verificare"
+    wcag: "2.5.7"
+
+  - id: R8
+    nome: copertura_elementi_fissi
+    categoria: responsivita
+    descrizione: >
+      Quanta parte della finestra coprono le barre e gli altri elementi fissi, sugli schermi
+      bassi.
+    metodo: >
+      Elementi visibili con position fixed o sticky (non quelli dentro un altro elemento
+      fisso), intersecati con la finestra; valore = area dell'unione / area della finestra, in %
+      (su una griglia di 60×60 punti). Gli elementi che da soli coprono almeno il 90 % sono
+      l'impaginazione dell'oggetto, non una barra: non contano e sono elencati in "dettaglio".
+    larghezze: ["812h", "375"]
+    unita: "%"
+    soglia: "<= 30"
+
+  - id: R9
+    nome: larghezza_contenuto_schermi_grandi
+    categoria: responsivita
+    descrizione: >
+      Quanta parte di uno schermo grande occupa il contenuto (da leggere insieme a R4a a 1920).
+    metodo: >
+      Blocco di contenuto principale: da body si scende nel figlio con l'area più grande,
+      finché è alto almeno metà del genitore, fermandosi al primo più stretto del genitore.
+      Valore = larghezza del blocco / larghezza della finestra, in %. Indicazione: esito
+      sempre ok.
+    larghezze: ["1920"]
+    unita: "%"
+    soglia: "indicazione, nessuna soglia per ora"
+
+  - id: R10
+    nome: meta_viewport
+    categoria: responsivita
+    descrizione: >
+      Il tag <meta name="viewport">: senza, o con una larghezza fissa, la pagina sui telefoni
+      si vede rimpicciolita; con lo zoom bloccato non si può ingrandire (WCAG 1.4.4).
+    metodo: >
+      Contenuto dell'ultimo tag (quello che vale). Problemi: assente, larghezza_fissa,
+      larghezza_non_indicata, zoom_bloccato (user-scalable=no o maximum-scale < 2).
+    larghezze: una_volta
+    soglia: "presente con width=device-width e zoom libero"
+    wcag: "1.4.4"
+
+  # --- Usabilità ------------------------------------------------------------------------
+
+  - id: U1
+    nome: risorse_mancanti
+    categoria: usabilita
+    descrizione: >
+      Immagini, script, fogli di stile, audio e video che il server non restituisce.
+    metodo: >
+      Risposte 4xx/5xx (eventi di risposta di Playwright) dal caricamento in poi, comprese
+      quelle degli iframe; in ogni stato solo quelle nuove. Elenco degli URL nel dettaglio.
+    larghezze: base
+    unita: numero
+    soglia: "== 0"
+
+  - id: U2
+    nome: errori_script
+    categoria: usabilita
+    descrizione: >
+      Errori JavaScript: possono voler dire funzioni che non vanno (solo un'indicazione).
+    metodo: >
+      Eccezioni non gestite (pageerror) e messaggi di errore della console, esclusi quelli
+      delle risorse non caricate (sono in U1); in ogni stato solo quelli nuovi.
+    larghezze: base
+    unita: numero
+    soglia: "== 0"
+
+  - id: U3
+    nome: avvio_automatico
+    categoria: usabilita
+    descrizione: >
+      Audio o video che partono da soli, con l'audio attivo.
+    metodo: >
+      3 s dopo il caricamento, senza azioni dell'utente: elementi audio e video (anche negli
+      iframe) in riproduzione, non muti, con volume > 0 e audio decodificato. Il browser lascia
+      partire l'audio senza un clic (--autoplay-policy=no-user-gesture-required), come per chi
+      ha già visitato il sito.
+    larghezze: una_volta
+    unita: numero
+    soglia: "== 0"
+    wcag: "1.4.2"
+
+  - id: U4
+    nome: comandi_solo_icona
+    categoria: usabilita
+    descrizione: >
+      Comandi senza testo visibile (solo un'immagine, un svg o un carattere icona), anche se
+      hanno un nome accessibile: chi non conosce l'icona non sa cosa fanno.
+    metodo: >
+      Comandi visibili (a con href, button, summary, [role=button], [role=link], [onclick],
+      input button, submit, reset e image) senza lettere o cifre visibili: non contano il
+      testo per i lettori di schermo (ritagliato o di 1 px), quello spostato fuori dallo
+      schermo e i caratteri icona. In "dettaglio" il tipo (immagine, svg, icona...) e il nome.
+    larghezze: base
+    unita: numero
+    soglia: "indicazione"
+
+  - id: U5
+    nome: chiusura_con_esc
+    categoria: usabilita
+    descrizione: >
+      Le finestre aperte da un comando si chiudono con il tasto Esc?
+    metodo: >
+      Solo negli stati aperti dall'esplorazione automatica (--esplora) che mostrano una
+      finestra: role=dialog o alertdialog, <dialog open>, aria-modal=true, o un elemento fisso
+      nuovo (non presente nello stato iniziale) che copre più del 30 % della finestra. Si preme
+      Esc e si attende fino a 1 s: valore 0 se una delle finestre si chiude (tolta o non più
+      visibile), 1 se resta aperta. Dopo il controllo l'esplorazione riapre lo stato.
+    larghezze: base
+    unita: numero
+    soglia: "== 0"
+
+  - id: U6
+    nome: peso_pagina
+    categoria: usabilita
+    descrizione: >
+      Quanti byte scarica la pagina.
+    metodo: >
+      Somma delle dimensioni delle risposte (eventi di Playwright, intestazioni e corpo come
+      arrivano dalla rete), con la cache del browser disattivata, fino a quando per 1 s non
+      parte né finisce nessuna richiesta (al massimo 10 s dopo il caricamento). In
+      "dettaglio" il numero di richieste, la ripartizione per tipo e le richieste ancora in
+      corso (audio e video in streaming), che non contano.
+    larghezze: una_volta
+    unita: byte
+    soglia: "da decidere"
+
+  - id: U7
+    nome: tempo_caricamento
+    categoria: usabilita
+    descrizione: >
+      Quanto ci mette a comparire il contenuto principale. Misurato sulla rete del PC che
+      lancia: confrontabile solo tra lanci nelle stesse condizioni.
+    metodo: >
+      Largest Contentful Paint (PerformanceObserver), in ms, con la cache del browser
+      disattivata; in "dettaglio" i tempi degli eventi load e DOMContentLoaded.
+    larghezze: una_volta
+    unita: ms
+    soglia: "<= 2500"
+
+  - id: U8
+    nome: plugin
+    categoria: usabilita
+    descrizione: >
+      Contenuti che richiedono un plugin (Flash, Java...): i browser di oggi non li mostrano.
+    metodo: >
+      Elementi object, embed e applet, e riferimenti a file .swf (src, href, data, param).
+    larghezze: base
+    unita: numero
+    soglia: "== 0"
+
+  - id: U9
+    nome: finestre_esterne
+    categoria: usabilita
+    descrizione: >
+      Collegamenti e comandi che aprono una nuova finestra o scheda.
+    metodo: >
+      Collegamenti con target=_blank più le chiamate a window.open fatte fino al controllo
+      (contate con uno script iniettato all'avvio in ogni documento della pagina).
+    larghezze: base
+    unita: numero
+    soglia: "indicazione"
+
+  - id: U10
+    nome: giustificato_senza_sillabazione
+    categoria: usabilita
+    descrizione: >
+      Testo giustificato senza sillabazione: spazi irregolari tra le parole, che disturbano la
+      lettura (soprattutto con la dislessia).
+    metodo: >
+      Blocchi visibili con almeno 200 caratteri, text-align justify e hyphens diverso da auto.
+    larghezze: base
+    unita: numero
+    soglia: "== 0"
+
+  # --- Tecnologia e segni di età (solo indizi) ------------------------------------------
+
+  - id: T1
+    nome: caratteri_usati
+    categoria: tecnologia
+    descrizione: >
+      Famiglie di caratteri del testo: dicono quanto lavoro di restyling c'è sulla tipografia.
+    metodo: >
+      Per ogni elemento visibile con testo proprio, la prima famiglia di font-family che il
+      browser usa davvero (carattere web caricato in document.fonts, carattere installato o
+      famiglia generica), pesata sui caratteri. Valore = la famiglia più usata; in "dettaglio"
+      l'elenco con la quota, se è un carattere web e se è un carattere di sistema (Times New
+      Roman, Arial, Verdana, Tahoma, Comic Sans MS, Trebuchet MS, Georgia). Esito sempre
+      indizio.
+    larghezze: una_volta
+    soglia: "indizio"
+
+  - id: T2
+    nome: contenitore_larghezza_fissa
+    categoria: tecnologia
+    descrizione: >
+      Impaginazione a larghezza fissa, tipica delle pagine fatte per gli schermi di una volta.
+    metodo: >
+      Il blocco principale (come R9) ha la stessa larghezza in px (± 2) a 1280 e a 1920, tra
+      760 e 1030 px. Si riporta alla seconda delle due larghezze controllate; valore = la
+      larghezza a 1920.
+    larghezze: ["1280", "1920"]
+    unita: px
+    soglia: "indizio"
+
+  - id: T3
+    nome: tabelle_di_impaginazione
+    categoria: tecnologia
+    descrizione: >
+      Tabelle usate per impaginare invece che per i dati.
+    metodo: >
+      Tabelle con role presentation o none, oppure senza th né caption con blocchi (div, p,
+      elenchi, titoli, moduli) o altre tabelle nelle celle.
+    larghezze: una_volta
+    unita: numero
+    soglia: "indizio"
+
+  - id: T4
+    nome: gif_animate
+    categoria: tecnologia
+    descrizione: >
+      Immagini GIF animate.
+    metodo: >
+      Immagini .gif (anche in linea, data:image/gif): si scaricano e si contano i fotogrammi
+      (più di un'estensione di controllo grafico = animata). Valore = GIF animate più quelle
+      che non si sono potute controllare.
+    larghezze: una_volta
+    unita: numero
+    soglia: "indizio"
+
+  - id: T5
+    nome: elementi_html_superati
+    categoria: tecnologia
+    descrizione: >
+      Tag e attributi di presentazione dell'HTML di una volta.
+    metodo: >
+      Tag font, center, marquee, blink, frameset, frame, big, tt, applet; attributi bgcolor e
+      align su body, table, tr, td, th. Valore = numero di elementi.
+    larghezze: una_volta
+    unita: numero
+    soglia: "indizio"
+
+  - id: T6
+    nome: pulsanti_immagine
+    categoria: tecnologia
+    descrizione: >
+      Comandi fatti con un'immagine: probabilmente il testo è dentro l'immagine.
+    metodo: >
+      input type=image, oppure link e pulsanti senza testo il cui unico contenuto è
+      un'immagine con testo alternativo non vuoto.
+    larghezze: una_volta
+    unita: numero
+    soglia: "indizio"
+
+# Confronto con il registro delle serie (docs/catena.md, §7, --serie). Somiglianze da 0 a 1
+# (indice di Jaccard tra gli insiemi di risorse e di coppie della struttura). Proposte, da tarare
+# sui primi lanci reali.
+#
+#   stessa_serie: stesse risorse (hash_risorse uguale) e struttura >= stessa_serie_struttura
+#   variante:     altrimenti, risorse >= variante_risorse oppure struttura >= variante_struttura
+#   nuova:        nessuna serie oltre queste soglie
+#   seconda_candidata: si segnala la seconda serie se entrambe le somiglianze differiscono da
+#                 quelle della prima meno di così (ambiguità)
+
+confronto_serie:
+  stessa_serie_struttura: 0.90
+  variante_risorse: 0.50
+  variante_struttura: 0.70
+  seconda_candidata: 0.10

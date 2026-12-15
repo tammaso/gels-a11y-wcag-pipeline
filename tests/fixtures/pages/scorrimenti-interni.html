@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scorrimenti interni (R2)</title>
+<style>
+  .box { width: 300px; overflow-x: auto; margin-bottom: 8px; }
+  .largo { width: 900px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Componenti che scorrono in orizzontale al loro interno</h1>
+  <!-- tabella: contiene una tabella di dati -->
+  <div id="con-tabella" class="box"><table class="largo"><tr><td>Una tabella di dati larga</td></tr></table></div>
+  <!-- componente_orizzontale: la classe contiene "timeline" -->
+  <div id="linea" class="box timeline-wrapper"><div class="largo">Linea del tempo</div></div>
+  <!-- componente_orizzontale: aria-roledescription "carousel" -->
+  <div id="carosello" class="box" aria-roledescription="carousel"><div class="largo">Diapositive</div></div>
+  <!-- non_classificato: testo che dovrebbe andare a capo -->
+  <div id="testo" class="box"><p style="white-space: nowrap">Una riga lunghissima che non va mai a capo e costringe a scorrere il componente.</p></div>
+  <!-- Non scorre: il contenuto sta nel componente. -->
+  <div id="non-scorre" class="box"><p>Testo breve.</p></div>
+  <!-- Nascosto: non conta. -->
+  <div id="nascosto" class="box" style="display: none"><div class="largo">Nascosto</div></div>
+  <!-- I campi di testo che scorrono non contano. -->
+  <label>Note <textarea style="white-space: pre; width: 200px">Una riga lunghissima che non va mai a capo dentro il campo di testo</textarea></label>
+</main>
+</body>
+</html>

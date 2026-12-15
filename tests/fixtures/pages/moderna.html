@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le stagioni</title>
+<style>
+  /* Pagina senza problemi per R4a, R4b, R5, U4, U8, U9, U10, T3, T5, T6. */
+  body { margin: 0; font: 18px/1.5 Georgia, serif; }
+  main { max-width: 36em; margin: 0 auto; padding: 0 16px; }
+  .giustificato { text-align: justify; hyphens: auto; }
+  button { min-width: 48px; min-height: 48px; font: inherit; }
+  label { display: inline-block; padding: 12px 4px; }
+  .su { display: inline-block; padding: 12px; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #555; padding: 4px 8px; }
+  /* Testo per i soli lettori di schermo: R4a, R4b e U10 non lo contano. */
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+             white-space: nowrap; font-size: 10px; text-align: justify; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Le stagioni</h1>
+  <p id="istruzioni" class="sr-only">Istruzioni per chi usa un lettore di schermo: la pagina contiene due
+  paragrafi di testo, una tabella con la durata del giorno a Roma in due mesi dell'anno, una casella da
+  spuntare quando si è finito di leggere e un pulsante per passare alla pagina successiva.</p>
+  <p id="primo">La Terra gira intorno al Sole in un anno e il suo asse è inclinato: per questo, durante l'anno,
+  i raggi del Sole arrivano più o meno inclinati e le giornate sono più o meno lunghe. Quando i raggi arrivano
+  più diritti e il Sole resta a lungo sopra l'orizzonte è estate; quando arrivano inclinati è inverno.
+  Leggi <a id="nel-testo" href="#nota">la nota</a> in fondo alla pagina.</p>
+  <p id="secondo" class="giustificato">Nell'emisfero australe le stagioni sono invertite: quando da noi è estate,
+  in Australia e in Argentina è inverno. All'equatore le stagioni quasi non si notano, perché i raggi del Sole
+  arrivano sempre piuttosto diritti e le giornate durano più o meno dodici ore per tutto l'anno.</p>
+  <table id="dati">
+    <caption>Durata del giorno a Roma</caption>
+    <tr><th scope="col">Mese</th><th scope="col">Ore di luce</th></tr>
+    <tr><td>Giugno</td><td>15</td></tr>
+    <tr><td>Dicembre</td><td>9</td></tr>
+  </table>
+  <p><input type="checkbox" id="letto"><label for="letto">Ho letto</label></p>
+  <p><button id="avanti" type="button">Avanti</button> <a class="su" href="#">Torna su</a></p>
+  <p id="nota">Nota: le stagioni astronomiche iniziano con gli equinozi e i solstizi.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reflow: contenuto tagliato</title>
+</head>
+<body style="overflow-x: hidden">
+<main>
+  <h1>Pagina che non scorre ma taglia il contenuto</h1>
+  <!-- Da verificare: esce dal bordo e la pagina non scorre, quindi la parte a destra non si vede. -->
+  <p id="tagliato" style="width: 600px">Un paragrafo largo 600 px: a 320 px la parte a destra resta fuori dallo schermo e non si può raggiungere.</p>
+  <!-- Del tutto fuori dallo schermo (come un menu nascosto a lato): non conta. -->
+  <div id="fuori" style="position: absolute; top: 0; left: 400px; width: 200px">Fuori</div>
+</main>
+</body>
+</html>

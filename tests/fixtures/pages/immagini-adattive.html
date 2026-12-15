@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Immagini adattive</title>
+<style>
+  /* Nessun problema per R6a, R6b, R6c, T4: immagini grandi rimpicciolite, media larghi al massimo la finestra, GIF ferma. */
+  body { margin: 0; }
+  img, video { display: block; max-width: 100%; height: auto; }
+  #foto { width: 400px; }
+</style>
+</head>
+<body>
+<img id="foto" src="media/grande.png" alt="Un prato" width="800" height="600">
+<img id="icona" src="media/ferma.gif" alt="" width="20" height="20">
+<video id="video" width="600" height="300"></video>
+</body>
+</html>

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Risorse mancanti (U1)</title>
+<link rel="stylesheet" href="manca.css">
+<script src="manca.js"></script>
+</head>
+<body>
+<main>
+  <h1>Pagina con risorse che il server non trova</h1>
+  <img src="manca.png" alt="Immagine che non c'è" width="100" height="50">
+  <img src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" alt="Immagine che c'è" width="10" height="10">
+  <button type="button" id="mostra">Mostra la foto</button>
+</main>
+<script>
+  // Una chiamata di dati che non va a buon fine: non è una risorsa di U1 (e non è un errore di script).
+  fetch("dati-mancanti.json").catch(() => {});
+  // La foto si carica solo dopo il clic: risorsa mancante in un altro stato.
+  document.getElementById("mostra").addEventListener("click", () => {
+    const img = new Image();
+    img.alt = "Foto";
+    img.src = "foto-mancante.jpg";
+    document.querySelector("main").appendChild(img);
+  });
+</script>
+</body>
+</html>

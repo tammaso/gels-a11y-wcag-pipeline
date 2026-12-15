@@ -47,7 +47,7 @@ _FINISH_RUN_JS = """([partials, options]) => {
   }
   return axe.finishRun(partials, options);
 }"""
-_RULES_JS = "() => axe.getRules().map(r => ({ruleId: r.ruleId, actIds: r.actIds || []}))"
+_RULES_JS = "() => axe.getRules().map(r => ({ruleId: r.ruleId, actIds: r.actIds || [], tags: r.tags || []}))"
 
 
 def sc_from_tag(tag: str) -> str | None:
@@ -93,6 +93,7 @@ class AxeEngine:
         self.axe_path = Path(axe_path) if axe_path else find_axe_script()
         self._version: str | None = None
         self._act_ids: dict[str, tuple[str, ...]] = {}
+        self._rule_tags: dict[str, tuple[str, ...]] = {}
         self._warnings: list[str] = []
 
     @property
@@ -115,6 +116,23 @@ class AxeEngine:
     def pop_warnings(self) -> list[str]:
         warnings, self._warnings = self._warnings, []
         return warnings
+
+    def covered_criteria(self) -> set[str]:
+        """Criteri WCAG delle regole axe eseguite (note dopo il primo controllo)."""
+        covered: set[str] = set()
+        for rule, tags in self._rule_tags.items():
+            if rule in self.disable_rules:
+                continue
+            if self.only_rules:
+                active = rule in self.only_rules
+            else:
+                # Con runOnly per etichette axe non esegue le regole sperimentali, salvo se attivate.
+                active = rule in self.enable_rules or (
+                    bool(set(tags) & set(self.tags)) and "experimental" not in tags
+                )
+            if active:
+                covered.update(sc for sc in map(sc_from_tag, tags) if sc)
+        return covered
 
     def _inject(self, frame: "Frame") -> None:
         if not frame.evaluate(_HAS_AXE_JS):
@@ -152,7 +170,9 @@ class AxeEngine:
                 f"si è ricaricata o ha cambiato indirizzo durante il controllo ({first_line})"
             ) from exc
         if not self._act_ids:
-            self._act_ids = {r["ruleId"]: tuple(r["actIds"]) for r in main.evaluate(_RULES_JS)}
+            rules = main.evaluate(_RULES_JS)
+            self._act_ids = {r["ruleId"]: tuple(r["actIds"]) for r in rules}
+            self._rule_tags = {r["ruleId"]: tuple(r["tags"]) for r in rules}
         options = self.run_options()
         partials = self._run_partial(main, None, options)
         raw = main.evaluate(_FINISH_RUN_JS, [partials, options])

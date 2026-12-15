@@ -9,6 +9,7 @@ description = "Rilevamento automatico di errori di accessibilità (WCAG 2.2 A/AA
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "openpyxl>=3.1",
     "playwright>=1.49",
     "PyYAML>=6.0",
 ]

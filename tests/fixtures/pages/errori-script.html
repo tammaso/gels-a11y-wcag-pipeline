@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Errori di script (U2)</title>
+</head>
+<body>
+<main>
+  <h1>Pagina con errori JavaScript</h1>
+  <button type="button" id="avvia">Avvia</button>
+  <p id="esito"></p>
+</main>
+<script>console.error("Configurazione mancante");</script>
+<script>funzioneCheNonEsiste();</script>
+<script>
+  console.log("Messaggio normale: non conta");
+  console.warn("Avviso: non conta");
+  document.getElementById("avvia").addEventListener("click", () => {
+    document.getElementById("esito").textContent = "Avviato";
+    null.proprieta;  // errore solo dopo il clic
+  });
+</script>
+</body>
+</html>

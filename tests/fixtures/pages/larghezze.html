@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contenuto scelto all'avvio in base alla larghezza</title>
+</head>
+<body>
+<main>
+<h1>Contenuto scelto all'avvio</h1>
+<div id="contenuto"></div>
+<script>
+  // Come molti oggetti: lo script sceglie l'impaginazione una volta sola, all'avvio. Se la
+  // finestra si stringe dopo, non cambia niente: per vedere la versione stretta bisogna
+  // ricaricare la pagina a quella larghezza.
+  const stretta = window.innerWidth < 600;
+  document.getElementById("contenuto").innerHTML = stretta
+    ? '<img id="solo-stretta" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" width="40" height="40">'
+    : '<p id="solo-larga">Versione larga, senza immagini.</p>';
+  window.scrollTo(0, 0);
+</script>
+<div style="height: 3000px"></div>
+<p id="fondo">Fine della pagina</p>
+</main>
+</body>
+</html>

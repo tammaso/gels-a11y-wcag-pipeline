@@ -1,0 +1,31 @@
+<html>
+<head>
+<meta charset="utf-8">
+<title>Vecchio stile</title>
+<style>
+  @font-face { font-family: "Titoli"; src: local("Arial"), local("Liberation Sans"), local("DejaVu Sans"); }
+  h1 { font-family: "Titoli", serif; }
+  .assente { font-family: "Carattere Che Non Esiste", monospace; }
+</style>
+</head>
+<!-- T3 tabelle di impaginazione, T5 tag e attributi superati, U8 plugin, U9 finestre esterne, T1 caratteri. -->
+<body bgcolor="#ffffcc">
+<h1>Il nostro sito di scienze</h1>
+<center><font size="5">Benvenuti nel laboratorio virtuale</font></center>
+<table id="impaginazione" width="760" align="center" bgcolor="#ffffff">
+  <tr>
+    <td align="left"><div>Menu</div><table id="annidata"><tr><td>Voce</td></tr></table></td>
+    <td><p class="assente">Contenuto della pagina, con tante parole da leggere.</p></td>
+  </tr>
+</table>
+<table id="presentazione" role="presentation"><tr><td>Logo</td></tr></table>
+<marquee>Novità!</marquee>
+<object id="flash" data="media/vecchio.swf" type="application/x-shockwave-flash" width="200" height="100">
+  <param name="movie" value="media/vecchio.swf">
+</object>
+<embed id="filmato" src="media/filmato.swf" width="200" height="100">
+<p><a id="scarica" href="media/gioco.swf">Gioco</a></p>
+<p><a id="esterno" href="https://example.org/" target="_blank">Sito esterno</a></p>
+<p><button id="apri" onclick="window.open('about:blank', 'finestra')">Apri</button></p>
+</body>
+</html>

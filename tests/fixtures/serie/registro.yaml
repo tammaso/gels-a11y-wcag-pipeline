@@ -1,0 +1,27 @@
+# Registro delle serie di prova (docs/catena.md, §7), scritto a mano a partire da un primo
+# lancio sulle pagine di tests/fixtures/pages/serie/ servite in HTTP.
+
+anno: "2026-27"
+serie:
+  - id: S01
+    nome: "Linee del tempo di prova"
+    categoria: "Linee del tempo"
+    oggetto_riferimento:
+      input_id: "Oggetti!2"
+      url: "http://127.0.0.1/serie/uno/index.html"
+      dettaglio: "riferimenti/S01.json"   # l'impronta della serie è presa da qui
+
+  - id: S02
+    nome: "Schede di prova"
+    categoria: "Schede"
+    oggetto_riferimento:
+      input_id: "Oggetti!4"
+      url: "http://127.0.0.1/serie/altro/index.html"
+    impronta:
+      risorse: ["./stile.css"]
+      struttura:
+        - "article.contenuto>h1"
+        - "article.contenuto>ul.punti"
+        - "body>section.scheda"
+        - "section.scheda>article.contenuto"
+        - "ul.punti>li"

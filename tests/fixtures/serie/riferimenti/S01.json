@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "input_id": "Oggetti!2",
+  "url": "http://127.0.0.1/serie/uno/index.html",
+  "categoria": "Linee del tempo",
+  "nota": "Dettaglio di prova, ridotto: preso dal primo lancio su serie/uno servita in HTTP, tenuti solo i campi che servono al confronto.",
+  "impronta": {
+    "risorse": ["./css/stile.css", "/serie/comune/libreria.min.js"],
+    "librerie": {"jquery": "1.2.3"},
+    "generatore": "Generatore di prova 2.0",
+    "struttura": [
+      "body>div.pagina",
+      "div.linea>div.tappa",
+      "div.pagina>div.linea",
+      "div.pagina>footer.piede",
+      "div.pagina>header.testata",
+      "div.tappa>h2",
+      "div.tappa>p",
+      "footer.piede>p",
+      "header.testata>h1"
+    ],
+    "hash_risorse": "f70c0d96672ac7a1",
+    "hash_struttura": "a18594433bbdaf5f"
+  },
+  "wcag": [],
+  "misure": [
+    {"id": "R1", "larghezza": "320", "stato": "iniziale", "valore": 0, "esito": "ok"},
+    {"id": "U1", "larghezza": "1280", "stato": "iniziale", "valore": 0, "esito": "ok"}
+  ]
+}

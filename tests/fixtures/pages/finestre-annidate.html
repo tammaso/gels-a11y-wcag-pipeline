@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scheda con visore</title>
+<style>
+  /* U5: la scheda è una finestra aperta fin dal caricamento (come le schede di un atlante); il
+     visore dell'immagine si apre dentro la scheda e si chiude con Esc. La scheda resta. */
+  body { margin: 0; font: 16px sans-serif; }
+  #scheda { position: fixed; inset: 5%; background: #fff; border: 2px solid #333; }
+  #visore { position: fixed; inset: 10%; background: #222; color: #fff; }
+</style>
+</head>
+<body>
+<div id="scheda" role="dialog" aria-modal="true" aria-label="Scheda">
+  <h1>Mosaico</h1>
+  <button id="ingrandisci" type="button">Ingrandisci</button>
+  <div id="visore" role="dialog" aria-label="Immagine ingrandita" hidden>Immagine grande</div>
+</div>
+<script>
+  document.getElementById("ingrandisci").onclick = () => { document.getElementById("visore").hidden = false; };
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") document.getElementById("visore").hidden = true;
+  });
+</script>
+</body>
+</html>
