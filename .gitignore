@@ -26,3 +26,6 @@ storage-state.json
 .idea/
 .vscode/
 .DS_Store
+
+# File di ingresso locali (elenchi di URL da analizzare)
+txt_input/
