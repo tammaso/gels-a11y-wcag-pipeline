@@ -488,7 +488,9 @@ class _Explorer:
         normalized = normalize_url(url or "")
         if normalized is None:
             return  # mailto:, tel:, javascript:...
-        if is_non_html(normalized):
+        # Un indirizzo di partenza si apre comunque: explore_page riconosce il file non HTML dal
+        # tipo di contenuto e ne registra la risposta (stato HTTP, tipo, dimensione).
+        if is_non_html(normalized) and not start:
             if normalized not in self.summary.non_html_links:
                 self.summary.non_html_links.append(normalized)
             return

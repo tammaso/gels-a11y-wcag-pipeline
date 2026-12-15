@@ -287,6 +287,23 @@ def test_launch_writes_the_output_folder(axe_path, site, tmp_path, capsys, monke
 
 
 @pytest.mark.browser
+def test_exploration_recognises_non_html_objects(axe_path, site, tmp_path, capsys, monkeypatch):
+    # Con --esplora un oggetto che è un video va riconosciuto come file non HTML, non perso.
+    monkeypatch.setattr(cli, "active_measures", lambda: [WindowWidth(SPEC)])
+    path = make_xlsx(tmp_path / "video.xlsx", [
+        (f"{site}/intervista.mp4", "Video"),
+        (f"{site}/oggetto.html", "Gallerie"),
+    ])
+    out = tmp_path / "uscita"
+    run_cli([path, *browser_args(out), "--larghezze", "1280", "--esplora"], capsys)
+    rows = {r["input_id"]: r for r in read_csv(out / "riepilogo.csv")}
+    video = rows["Oggetti!2"]
+    assert (video["esito_ingresso"], video["content_type"], video["errore"]) == ("non_html", "video/mp4", "")
+    assert video["http_status"] == "200" and video["file_dettaglio"]
+    assert rows["Oggetti!3"]["esito_ingresso"] == "ok"
+
+
+@pytest.mark.browser
 def test_default_folder_no_html_and_existing_launch(axe_path, site, tmp_path, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
     path = make_xlsx(tmp_path / "oggetti.xlsx", [(f"{site}/oggetto.html", "Schede")])
